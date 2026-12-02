@@ -100,6 +100,13 @@ void print_right(int x, int y, const bn::string_view& text, bn::ivector<bn::spri
 
 [[nodiscard]] int text_width(const bn::string_view& text);
 
+// Small 8x8 font variants (used by compact panels).
+void print_small(int x, int y, const bn::string_view& text, bn::ivector<bn::sprite_ptr>& output,
+                 text_color color = text_color::white);
+
+void print_small_right(int x, int y, const bn::string_view& text, bn::ivector<bn::sprite_ptr>& output,
+                       text_color color = text_color::white);
+
 // Converts screen pixel coordinates (top left origin) to Butano coordinates (center origin).
 [[nodiscard]] constexpr int sx(int x)
 {

@@ -2,10 +2,11 @@
 """
 Isekai Chronicle asset pipeline.
 
-Takes the free (CC0 / CC-BY) source art in assets_src/ and turns it into Butano-ready indexed BMPs in graphics/,
-plus the generated world map data header in include/ik_map_data.h.
+Builds the Butano-ready indexed BMPs in graphics/ plus the world map data header in include/ik_map_data.h.
 
-Every source goes through the same "anime style" pass so art from different artists looks like one game:
+The overworld (tiles, props, houses, characters, map monsters), the hero's battle sprite and all the backgrounds are
+original art drawn by code in pixelart.py. The portraits and the battle monsters come from free CC-BY packs in
+assets_src/ and go through an "anime style" pass so they match:
 
   * Line art: every dark outline pixel is replaced by one shared deep indigo line color.
   * Cel-shade grading: colors get more saturated, shadows are hue-shifted toward cool violet and highlights toward
@@ -13,7 +14,7 @@ Every source goes through the same "anime style" pass so art from different arti
   * Everything is snapped to the GBA's 15-bit color space.
   * Battle sprites are scaled 2x and then get a fresh 1-pixel line art outline at 1x, which gives the thin, clean
     outline typical of anime sprites.
-  * Portraits and the hero's sprite get hand-picked anime color schemes (peach skin, bright aqua goddess hair...).
+  * Portraits get hand-picked anime color schemes (peach skin, bright aqua goddess hair...).
 
 Usage:  python3 tools/gen_assets.py          (needs Pillow; the outputs are committed, so building doesn't need it)
 """
@@ -26,6 +27,9 @@ import random
 import sys
 
 from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pixelart  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'assets_src')
@@ -276,17 +280,7 @@ def load_sheet(path):
     return Image.open(os.path.join(SRC, path)).convert('RGBA')
 
 
-TOWN = None
-DUNGEON = None
 CRITTERS = None
-
-
-def town_tile(i):
-    return TOWN.crop(((i % 12) * 16, (i // 12) * 16, (i % 12) * 16 + 16, (i // 12) * 16 + 16))
-
-
-def dungeon_tile(i):
-    return DUNGEON.crop(((i % 12) * 16, (i // 12) * 16, (i % 12) * 16 + 16, (i // 12) * 16 + 16))
 
 
 def critter(x, y, w, h):
@@ -294,43 +288,14 @@ def critter(x, y, w, h):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Characters (marionline "Anime Style Walkabouts", CC0)
+# Overworld characters, monster symbols and the battle hero (original art, see pixelart.py)
 # ---------------------------------------------------------------------------------------------------------------------
 
-# Frame order in the source strips: up, up, right, right, down, down, left, left (20x20 each).
-# Output frame order: down0 down1 up0 up1 side0 side1 (side faces right; left is the horizontal flip).
-def walkabout(name, color_map=None):
-    src = Image.open(os.path.join(SRC, 'marionline_walkabouts', name + '.bmp'))
-    src = src.convert('RGBA')
-    px = src.load()
-    for y in range(src.height):
-        for x in range(src.width):
-            if px[x, y][:3] == (0, 0, 0):
-                px[x, y] = (0, 0, 0, 0)
-    frames = [src.crop((i * 20, 0, i * 20 + 20, 20)) for i in range(8)]
-    order = [4, 5, 0, 1, 2, 3]
-    out = Image.new('RGBA', (32, 32 * len(order)), (0, 0, 0, 0))
-    for k, i in enumerate(order):
-        f = stylize(frames[i], outline_threshold=40, sat=1.2, color_map=color_map)
-        out.alpha_composite(f, (6, k * 32 + 11))
-    return out
-
-
-HERO_COLORS = {
-    # Hair: brown -> deep navy, like the hero's portrait.
-    (71, 23, 71): (40, 32, 72), (120, 40, 120): (72, 72, 136), (46, 15, 46): OUTLINE,
-    # School uniform -> navy gakuran with bright blue highlights.
-    (27, 69, 174): (40, 56, 128), (14, 32, 89): (24, 32, 80),
-    (237, 194, 162): (255, 216, 192), (225, 180, 148): (240, 184, 160), (246, 210, 182): (255, 232, 216),
-}
-
-
 def build_characters():
-    save_sprite('hero_walk', walkabout('uniform', HERO_COLORS), height=32)
-    npc_sources = [('npc_elder', 'with_hat'), ('npc_priestess', 'pink_bow'), ('npc_merchant', 'with_glasses'),
-                   ('npc_girl', 'yellow_dress'), ('npc_catgirl', 'cat_girl')]
-    for out_name, src_name in npc_sources:
-        save_sprite(out_name, walkabout(src_name), height=32)
+    pixelart.build_characters(save_sprite)
+    pixelart.build_symbols(save_sprite)
+    pixelart.build_hero_battle(save_sprite)
+    pixelart.build_crystal(save_sprite)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -413,13 +378,6 @@ def build_monsters():
         frames = _monster_frames(x, y, w, h)
         frames = [stylize(f, outline_threshold=48, sat=1.3) for f in frames]
 
-        # World symbol: 1x, frames 0,1,2,1 (walk cycle), stacked vertically in a 16x16 / 16x32 / 32x32 sprite.
-        sw, sh = (16, 16) if (w, h) == (16, 16) else ((16, 32) if w == 16 else (32, 32))
-        world = Image.new('RGBA', (sw, sh * 4), (0, 0, 0, 0))
-        for k, i in enumerate((0, 1, 2, 1)):
-            world.alpha_composite(frames[i], ((sw - w) // 2, k * sh + (sh - h)))
-        save_sprite('sym_' + name, world, height=sh, group='sym_a' if 'slime' in name or name == 'myconid' else 'sym_b')
-
         # Battle sprite: 2x, re-outlined, 3 frames, 64x64 canvas (golem is 64x64 already).
         bw = 64
         bh = 64
@@ -442,26 +400,6 @@ def build_monsters():
 # ---------------------------------------------------------------------------------------------------------------------
 
 def build_small_sprites():
-    # Goddess crystal (save point): Kenney dungeon gem tile recolored to a glowing pink/aqua crystal, 4 shine frames.
-    gem = dungeon_tile(56)
-    crystal_map = {}
-    for c in set(gem.get_flattened_data() if hasattr(gem, 'get_flattened_data') else gem.getdata()):
-        if c[3] and lum(c) >= 50:
-            l = lum(c) / 255.0
-            crystal_map[c[:3]] = (int(150 + 100 * l), int(110 + 140 * l), 255)
-    base = stylize(gem, color_map=crystal_map)
-    frames = Image.new('RGBA', (16, 64), (0, 0, 0, 0))
-    for k in range(4):
-        f = base.copy()
-        fp = f.load()
-        # Moving sparkle diagonal.
-        for y in range(16):
-            for x in range(16):
-                if fp[x, y][3] and fp[x, y][:3] != to15(OUTLINE) and (x + y) // 2 == 3 + k * 2:
-                    fp[x, y] = (255, 255, 255, 255)
-        frames.alpha_composite(f, (0, k * 16))
-    save_sprite('crystal', frames, height=16, group='misc')
-
     # Menu cursor: small hand drawn pointer in the UI colors.
     cur = Image.new('RGBA', (8, 8), (0, 0, 0, 0))
     cp = cur.load()
@@ -738,7 +676,7 @@ MAP_H = 32
 #   b  bush (solid)     m  mushrooms       s  sprout                 =  dirt road      o  stone path
 #   F  fence (solid)    W  ruin wall       G  ruin gate (walkable center)
 #   h,H,k,K houses (anchor = top left, drawn by code; letters here only mark the anchor)
-#   w  well   n  sign   x  beehive   l  logs   r  barrel   t  target
+#   w  well   x  crates   l  logs   r  barrel   t  training dummy   ~  pond (solid)
 #   @  player start   C  crystal   1..5 NPCs   a..g  enemy spawns
 WORLD = [
     "################################################",
@@ -750,21 +688,21 @@ WORLD = [
     "##..o.....r.l...o.....,.......................##",
     "##..o...........o..b.........b......T..f....T.##",
     "##..oooooooooooooooo........T........e.........#",
-    "##.......2..o.......T..............#.....T.....#",
+    "##.......2...o......T..............#.....T.....#",
     "##.k.........o..........b......T..##...........#",
     "##...........o..K......,...........#.....d...T.#",
     "##....w...C..o.............#.....T.....T.......#",
     "##.....1.....o.........c........T.......T......#",
-    "##,...........o....3..........,...#............#",
-    "##..xx.......o@.ooooo=========.....##......T...#",
-    "##..FFFF.....oo.....o=========......#..#.......#",
-    "##..........4.oo....o.....,......T.............#",
-    "##...H.........oooooo........b......T.....e...##",
+    "##,..........o.....3..........,...#............#",
+    "##..xx.......o@oooooo=========.....##......T...#",
+    "##..FFFF.....o.......=========......#..#.......#",
+    "##..........4o............,......T.............#",
+    "##...H.......................b......T.....e...##",
     "##..........5..t.....................#.........#",
     "##..Y.....,.......T.......a...........T........#",
-    "##...........b..........,......T.........T.....#",
-    "##.T...........m.........................#.....#",
-    "##.....Y..........c...............T..........###",
+    "##....~~~~~..b..........,......T.........T.....#",
+    "##.T..~~~~~....m.........................#.....#",
+    "##.....Y~~~.......c...............T..........###",
     "##..,......T..........b.......,......d...T.....#",
     "##...Y.........s...............T..............##",
     "##.......T..............a.............T....T...#",
@@ -775,15 +713,9 @@ WORLD = [
     "################################################",
 ]
 
-HOUSES = {
-    # letter: (roof rows, wall rows) 3 tiles wide, 4 tall
-    'h': [[52, 53, 54], [64, 65, 66], [72, 73, 75], [84, 86, 84]],
-    'H': [[48, 49, 50], [60, 61, 62], [76, 77, 79], [88, 90, 88]],
-    'k': [[52, 53, 55], [64, 65, 67], [84, 72, 74], [84, 87, 86]],
-    'K': [[48, 50, 51], [60, 62, 63], [88, 76, 78], [88, 91, 90]],
-}
+HOUSES = set('hHkK')
 
-SOLID_CHARS = set('#TYbFWwnxrltC')
+SOLID_CHARS = set('#TYbFWwnxrltC~')
 
 NPC_DEFS = {
     '1': ('npc_elder', 0),
@@ -801,105 +733,11 @@ def build_world():
     assert len(WORLD) == MAP_H, len(WORLD)
     for row in WORLD:
         assert len(row) == MAP_W, (len(row), row)
-    rnd = random.Random(1234)
-    img = Image.new('RGBA', (MAP_W * 16, MAP_H * 16), (0, 0, 0, 0))
-    solid = [[False] * MAP_W for _ in range(MAP_H)]
-
-    def put(tile_img, tx, ty):
-        img.alpha_composite(tile_img, (tx * 16, ty * 16))
-
-    def ch(x, y):
-        if 0 <= x < MAP_W and 0 <= y < MAP_H:
-            return WORLD[y][x]
-        return '#'
-
-    grass_tiles = [town_tile(0)] * 6 + [town_tile(1)]
-    # Ground layer.
-    for y in range(MAP_H):
-        for x in range(MAP_W):
-            c = WORLD[y][x]
-            if c == ',':
-                put(town_tile(2), x, y)
-            else:
-                put(rnd.choice(grass_tiles), x, y)
-
-    # Roads (dirt) with autotiling.
-    for y in range(MAP_H):
-        for x in range(MAP_W):
-            if WORLD[y][x] == '=':
-                n = ch(x, y - 1) == '='
-                s = ch(x, y + 1) == '='
-                w = ch(x - 1, y) == '=' or ch(x - 1, y) == 'o'
-                e = ch(x + 1, y) == '='
-                row = 1 if (n and s) else (0 if not n else 2)
-                col = 1 if (w and e) else (0 if not w else 2)
-                put(town_tile([12, 24, 36][row] + col), x, y)
-            elif WORLD[y][x] in 'o@':
-                if WORLD[y][x] == 'o':
-                    put(town_tile(43), x, y)
-
-    # Objects.
-    for y in range(MAP_H):
-        for x in range(MAP_W):
-            c = WORLD[y][x]
-            if c == '#':
-                put(town_tile(rnd.choice([16, 16, 4, 28])), x, y)
-            elif c == 'T':
-                put(town_tile(16), x, y)
-            elif c == 'Y':
-                put(town_tile(15), x, y)
-            elif c == 'b':
-                put(town_tile(5), x, y)
-            elif c == 'm':
-                put(town_tile(29), x, y)
-            elif c == 's':
-                put(town_tile(17), x, y)
-            elif c == 'F':
-                left = ch(x - 1, y) == 'F'
-                right = ch(x + 1, y) == 'F'
-                put(town_tile(80 if not left else (82 if not right else 81)), x, y)
-            elif c == 'W':
-                put(town_tile(126), x, y)
-            elif c == 'G':
-                pass
-            elif c == 'w':
-                put(town_tile(104), x, y)
-            elif c == 'n':
-                put(town_tile(83), x, y)
-            elif c == 'x':
-                put(town_tile(94), x, y)
-            elif c == 'l':
-                put(town_tile(106), x, y)
-            elif c == 'r':
-                put(town_tile(107), x, y)
-            elif c == 't':
-                put(town_tile(95), x, y)
-            if c in SOLID_CHARS:
-                solid[y][x] = True
-
-    # Ruin gate: two wide arch on the G cells (top row = arch, row above drawn as wall).
-    for y in range(MAP_H):
-        for x in range(MAP_W):
-            if WORLD[y][x] == 'G' and ch(x - 1, y) != 'G':
-                put(town_tile(111), x, y - 1)
-                put(town_tile(112), x + 1, y - 1)
-                put(town_tile(123), x, y)
-                put(town_tile(124), x + 1, y)
-                solid[y][x] = True
-                solid[y][x + 1] = True
-
-    # Houses.
-    for y in range(MAP_H):
-        for x in range(MAP_W):
-            c = WORLD[y][x]
-            if c in HOUSES:
-                for r, row in enumerate(HOUSES[c]):
-                    for k, t in enumerate(row):
-                        put(town_tile(t), x + k, y + r)
-                        solid[y + r][x + k] = True
-
-    img = stylize(img, outline_threshold=70, sat=1.2)
-    colors = save_regular_bg('world_map', img)
+    base, overlay, solid = pixelart.render_world(WORLD, HOUSES, SOLID_CHARS)
+    colors = save_regular_bg('world_map', base)
+    save_regular_bg('world_overlay', overlay, bg_color=TRANSPARENT_KEY)
+    _check_tiles('world_map', base)
+    _check_tiles('world_overlay', overlay)
 
     # Entities.
     npcs = []
@@ -946,42 +784,6 @@ def build_world():
 # ---------------------------------------------------------------------------------------------------------------------
 # Title and battle backgrounds
 # ---------------------------------------------------------------------------------------------------------------------
-
-def _gradient(w, h, stops):
-    img = Image.new('RGBA', (w, h))
-    px = img.load()
-    for y in range(h):
-        t = y / max(1, h - 1)
-        for i in range(len(stops) - 1):
-            t0, c0 = stops[i]
-            t1, c1 = stops[i + 1]
-            if t0 <= t <= t1:
-                k = (t - t0) / max(1e-6, t1 - t0)
-                # Ordered dithering between bands for a painted look.
-                c = tuple(int(c0[j] + (c1[j] - c0[j]) * k) for j in range(3))
-                break
-        for x in range(w):
-            d = ((x & 1) ^ (y & 1)) * 4
-            px[x, y] = to15(tuple(min(255, v + d) for v in c)) + (255,)
-    return img
-
-
-def _cloud(img, cx, cy, r, color=(255, 255, 255), shade=(214, 220, 255)):
-    px = img.load()
-    blobs = [(cx, cy, r), (cx - r, cy + r // 3, r * 2 // 3), (cx + r, cy + r // 4, r * 3 // 4),
-             (cx + r // 2, cy - r // 2, r * 2 // 3)]
-    for y in range(img.height):
-        for x in range(img.width):
-            inside = False
-            low = False
-            for bx, by, br in blobs:
-                if (x - bx) ** 2 + (y - by) ** 2 <= br * br:
-                    inside = True
-                    if y > by + br // 3:
-                        low = True
-            if inside:
-                px[x, y] = (shade if low else color) + (255,)
-
 
 def _font_glyphs():
     src = Image.open(os.path.join(ROOT, 'butano', 'common', 'graphics', 'common_variable_16x16_font.bmp'))
@@ -1042,83 +844,54 @@ def _draw_logo_text(img, text, x, y, k, top, bottom, outline=OUTLINE, center=Tru
 
 def build_title():
     w, h = 256, 256
-    img = _gradient(w, 160, [(0, (120, 160, 255)), (0.55, (255, 184, 216)), (1.0, (255, 230, 200))])
-    full = Image.new('RGBA', (w, h), (0, 0, 0, 0))
-    full.alpha_composite(img)
-    img = full
-    _cloud(img, 40, 46, 14)
-    _cloud(img, 200, 30, 11)
-    _cloud(img, 150, 70, 9)
-    # Twin moons of the other world.
+    img = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    img.alpha_composite(pixelart.gradient(w, 160, [(0, (120, 160, 255)), (0.55, (255, 184, 216)),
+                                                   (1.0, (255, 230, 200))]))
+    pixelart.cloud(img, 40, 46, 14)
+    pixelart.cloud(img, 200, 30, 11)
+    pixelart.cloud(img, 150, 70, 9)
     px = img.load()
+    # Twin moons of the other world.
     for (mx, my, mr, col) in ((196, 72, 12, (255, 250, 230)), (220, 58, 6, (200, 224, 255))):
         for y in range(my - mr, my + mr + 1):
             for x in range(mx - mr, mx + mr + 1):
                 if (x - mx) ** 2 + (y - my) ** 2 <= mr * mr:
                     px[x, y] = to15(col) + (255,)
-    # Castle silhouette from the ruins tiles + forest line.
-    layer = Image.new('RGBA', (w, 160), (0, 0, 0, 0))
-    for i in range(0, 256, 16):
-        layer.alpha_composite(town_tile(rnd_tree(i)), (i, 112))
-        layer.alpha_composite(town_tile(16 if (i // 16) % 2 else 4), (i, 124))
-    for i in range(0, 256, 16):
-        layer.alpha_composite(town_tile(0 if (i // 16) % 3 else 2), (i, 144))
-    layer = stylize(layer, outline_threshold=70, sat=1.2)
-    img.alpha_composite(layer)
+    pixelart.title_scenery(img)
     _draw_logo_text(img, 'ISEKAI', 120, 10, 2, (255, 255, 255), (255, 168, 212))
     _draw_logo_text(img, 'CHRONICLE', 120, 48, 1, (255, 244, 176), (255, 156, 72))
     save_regular_bg('title_bg', img, bg_color=(24, 16, 48))
 
 
-def rnd_tree(i):
-    return [16, 4, 28, 15][(i * 7 // 16) % 4]
-
-
 def build_battle_bgs():
-    for name, sky, ground, trees, extra in (
-            ('battle_meadow', [(0, (96, 168, 255)), (0.6, (180, 220, 255)), (1, (240, 248, 255))], [0, 0, 1, 2], [16, 4, 28], None),
-            ('battle_forest', [(0, (64, 64, 160)), (0.6, (120, 120, 200)), (1, (200, 176, 220))], [0, 1, 1, 29], [16, 15, 4], 'ruins')):
-        w, h = 256, 256
-        img = Image.new('RGBA', (w, h), (0, 0, 0, 0))
-        img.alpha_composite(_gradient(w, 64, sky), (0, 0))
-        if name == 'battle_meadow':
-            _cloud(img, 50, 30, 12)
-            _cloud(img, 190, 22, 9)
-        rnd = random.Random(99)
-        layer = Image.new('RGBA', (w, 160), (0, 0, 0, 0))
-        # Distant forest line (2 rows), then ground (grass 2x scale for depth).
-        for y in range(56, 160, 32):
-            for x in range(0, 256, 32):
-                # Below the arena (behind the status window) keep the ground plain so it doesn't show through.
-                tile = rnd.choice(ground) if y < 96 else 0
-                layer.alpha_composite(scale(town_tile(tile), 2), (x, y))
-        # Dirt arena patch where enemies stand.
-        patch = Image.new('RGBA', (160, 32), (0, 0, 0, 0))
-        tiles = [[12, 13, 13, 13, 13, 13, 13, 13, 13, 14], [36, 37, 37, 37, 37, 37, 37, 37, 37, 38]]
-        for r, row in enumerate(tiles):
-            for c, t in enumerate(row):
-                patch.alpha_composite(town_tile(t), (c * 16, r * 16))
-        layer.alpha_composite(scale(patch, 1), (40, 66))
-        # Distant forest line on top of the ground's upper edge.
-        if extra == 'ruins':
-            for i, t in enumerate([126, 126, 111, 112, 126, 126]):
-                layer.alpha_composite(town_tile(t), (80 + i * 16, 22))
-        for i in range(0, 256, 16):
-            layer.alpha_composite(town_tile(rnd.choice(trees)), (i, 32))
-        for i in range(-8, 256, 16):
-            layer.alpha_composite(town_tile(rnd.choice(trees)), (i, 42))
-        layer = stylize(layer, outline_threshold=70, sat=1.2)
-        img.alpha_composite(layer)
-        save_regular_bg(name, img, bg_color=(24, 16, 48))
+    for kind in ('meadow', 'forest'):
+        img = pixelart.battle_background(kind)
+        save_regular_bg('battle_' + kind, img, bg_color=(24, 16, 48))
+        _check_tiles('battle_' + kind, img)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
+def _check_tiles(name, img):
+    """Butano regular backgrounds can have up to 1024 different 8x8 tiles (flips count as the same tile)."""
+    rgb = img.convert('RGBA')
+    seen = set()
+    for ty in range(0, rgb.height, 8):
+        for tx in range(0, rgb.width, 8):
+            tile = rgb.crop((tx, ty, tx + 8, ty + 8))
+            data = tile.tobytes()
+            if data in seen:
+                continue
+            flips = (tile.transpose(Image.FLIP_LEFT_RIGHT).tobytes(), tile.transpose(Image.FLIP_TOP_BOTTOM).tobytes(),
+                     tile.transpose(Image.ROTATE_180).tobytes())
+            if any(f in seen for f in flips):
+                continue
+            seen.add(data)
+    assert len(seen) <= 1024, '%s has too many tiles: %d' % (name, len(seen))
+    print('  %s: %d unique tiles' % (name, len(seen)))
+
 
 def main():
-    global TOWN, DUNGEON, CRITTERS
+    global CRITTERS
     os.makedirs(GFX, exist_ok=True)
-    TOWN = load_sheet('kenney_tiny_town/Tilemap/tilemap_packed.png')
-    DUNGEON = load_sheet('kenney_tiny_dungeon/Tilemap/tilemap_packed.png')
     CRITTERS = Image.open(os.path.join(SRC, 'redshrike_critters', 'critters.png')).convert('RGBA')
     build_characters()
     build_portraits()

@@ -21,6 +21,7 @@
 #include "bn_sprite_palette_items_font_pal_yellow.h"
 
 #include "ik_font_8x16_sprite_font.h"
+#include "ik_font_8x8_sprite_font.h"
 
 namespace ik
 {
@@ -45,6 +46,7 @@ namespace
     constexpr int tile_bar_cap_r = 38;
 
     bn::optional<bn::sprite_text_generator> global_text_generator;
+    bn::optional<bn::sprite_text_generator> small_text_generator;
 
     const bn::sprite_palette_item& palette_for(text_color color)
     {
@@ -187,6 +189,9 @@ void init_text()
     global_text_generator.emplace(variable_8x16_sprite_font);
     global_text_generator->set_bg_priority(0);
     global_text_generator->set_z_order(-10);
+    small_text_generator.emplace(variable_8x8_sprite_font);
+    small_text_generator->set_bg_priority(0);
+    small_text_generator->set_z_order(-10);
 }
 
 bn::sprite_text_generator& text_generator()
@@ -212,6 +217,20 @@ void print_centered(int x, int y, const bn::string_view& text, bn::ivector<bn::s
 void print_right(int x, int y, const bn::string_view& text, bn::ivector<bn::sprite_ptr>& output, text_color color)
 {
     print(x - text_width(text), y, text, output, color);
+}
+
+void print_small(int x, int y, const bn::string_view& text, bn::ivector<bn::sprite_ptr>& output, text_color color)
+{
+    bn::sprite_text_generator& generator = *small_text_generator;
+    generator.set_palette_item(palette_for(color));
+    generator.set_left_alignment();
+    generator.generate_top_left(x, y, text, output);
+}
+
+void print_small_right(int x, int y, const bn::string_view& text, bn::ivector<bn::sprite_ptr>& output,
+                       text_color color)
+{
+    print_small(x - small_text_generator->width(text), y, text, output, color);
 }
 
 int text_width(const bn::string_view& text)

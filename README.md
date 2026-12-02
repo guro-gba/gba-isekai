@@ -15,13 +15,17 @@ ruins.
   so corrupted or empty saves are detected. You can save at the goddess crystal in the village (which also heals
   you) or from the pause menu. Loading restores your position, stats, items, gold, play time and story flags.
 - **Visual novel style intro** with character portraits, typewriter text and name tags.
-- **Overworld** with 4 direction walking animation, collision, camera that follows the hero, area name banners
-  (Haruna Village, Sunny Meadow, Whisperwood) and running (hold B).
+- **Overworld** with 4 direction, 3 frame walking animation, collision, a camera that follows the hero, area name
+  banners (Haruna Village, Sunny Meadow, Whisperwood) and running (hold B). Tree canopies are on their own layer, so
+  characters walk behind them.
 - **Villagers**: the elder, a curious girl, a priestess who heals you, a merchant who sells potions and ethers, and
   a catgirl with tips.
 - **Symbol encounters**: monsters wander around the map and chase you when you get close. Touching one starts a
   battle. Defeated monsters stay gone until you load the game again. Fleeing gives you a moment of invulnerability.
-- **Turn based combat** against 1 to 3 enemies, Dragon Quest style front view:
+- **Turn based combat** against 1 to 3 enemies, in a Golden Sun style view: the camera looks over Kaito's shoulder
+  at the enemies standing across an arena.
+  - Kaito dashes in to slash his target and runs back, raises his hand to cast, flinches when hit and celebrates
+    when he wins. Enemies leap at him, and the camera swings toward whoever is acting.
   - Attack, Skill, Item and Run commands, target selection, turn order based on speed.
   - Skills: Fire Bolt and Heal from the start, Wind Slash (hits all) at level 3 and Starfall at level 5.
   - Critical hits, dodges, floating damage numbers, hit effects, screen shake and enemies that squash when defeated.
@@ -42,15 +46,18 @@ ruins.
 
 ## Art
 
-Every graphic comes from free asset packs found on OpenGameArt (see [assets_src/CREDITS.md](assets_src/CREDITS.md)).
-They come from five different artists, so `tools/gen_assets.py` puts all of them through the same "anime" pass:
+The overworld (tiles, houses, props, characters and map monsters), Kaito's battle sprite and every background are
+original pixel art drawn by code in `tools/pixelart.py`:
 
-- One shared deep indigo line art color replaces every outline.
-- Cel-shade color grading: more saturation, shadows shifted toward violet and highlights toward peach.
-- Hand-made anime color schemes for the portraits and the hero (peach skin, navy school uniform, aqua goddess
-  hair with an "angel ring" highlight).
-- Battle monsters are scaled 2x and get a new thin 1 pixel outline.
-- Everything is snapped to the GBA's 15-bit colors, and sprites that appear together share palettes.
+- Characters are hand pixeled ASCII templates (front, back and side views with stepping legs) recolored per
+  character, with accessories like the hero's red scarf, the elder's beard and the catgirl's ears.
+- Map tiles are drawn for the whole map at once, so roads and the pond get rounded, outlined edges automatically.
+- Kaito's battle poses, the trees, the golem and the props use a small "paper doll" renderer: flat shapes that get
+  cel shading and line art.
+
+The character portraits and the battle monsters come from free CC-BY packs on OpenGameArt (see
+[assets_src/CREDITS.md](assets_src/CREDITS.md)). They get recolored to match: shared indigo line art, cel-shade
+grading, and the monsters are scaled 2x with a new thin outline.
 
 The generated files in `graphics/` and `include/ik_map_data.h` are committed, so you don't need Pillow to build.
 To regenerate them after changing the art or the map (the map layout is the `WORLD` text block in
@@ -91,4 +98,5 @@ This produces `isekai-chronicle.gba`, which you can play on mGBA or on real hard
 | `src/ik_game_state.cpp` | New game, experience and level ups |
 | `src/ik_battle_data.cpp` | Enemies, formations and skills |
 | `src/ik_ui.cpp`, `include/ik_ui.h` | Translucent windows, gauges, text, menus and dialogs |
-| `tools/gen_assets.py` | Asset pipeline and world map |
+| `tools/gen_assets.py` | Asset pipeline and world map layout |
+| `tools/pixelart.py` | Original pixel art drawn by code |

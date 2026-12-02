@@ -1,3 +1,6 @@
+// Golden Sun style battles: the camera looks over Kaito's shoulder at the enemies standing on the far side of an
+// elliptical arena. Kaito dashes in to strike, casts from his spot, and the camera swings toward the action.
+
 #include "bn_bg_palettes.h"
 #include "bn_format.h"
 #include "bn_keypad.h"
@@ -12,8 +15,8 @@
 #include "bn_sprite_items_fx_burst.h"
 #include "bn_sprite_items_fx_heal.h"
 #include "bn_sprite_items_fx_slash.h"
+#include "bn_sprite_items_hero_battle.h"
 #include "bn_sprite_items_portrait_goddess.h"
-#include "bn_sprite_items_portrait_hero.h"
 #include "bn_sprite_items_target_arrow.h"
 
 #include "ik_battle_data.h"
@@ -25,14 +28,35 @@ namespace ik
 
 namespace
 {
-    constexpr int enemy_y = -24;
     constexpr int max_enemies = 3;
+
+    // Screen positions (feet) with the camera centered.
+    constexpr int hero_home_x = 52;
+    constexpr int hero_home_y = 128;
+    constexpr int bg_y = 28;
+
+    // Hero battle sprite frames (see HERO_POSES in tools/pixelart.py).
+    enum hero_pose
+    {
+        pose_idle0,
+        pose_idle1,
+        pose_run0,
+        pose_run1,
+        pose_windup,
+        pose_slash,
+        pose_cast,
+        pose_hurt,
+        pose_victory,
+    };
 
     struct battler
     {
         const enemy_def* def = nullptr;
         int hp = 0;
-        int x = 0;
+        int x = 0;              // Feet position (screen space, camera at 0).
+        int y = 0;
+        bn::fixed ox;           // Animation offsets.
+        bn::fixed oy;
         int turns = 0;
         bool alive = false;
         bool charging = false;
@@ -60,6 +84,19 @@ namespace
         int target = 0;
     };
 
+    bn::fixed lerp(bn::fixed a, bn::fixed b, int step, int steps)
+    {
+        return a + (b - a) * step / steps;
+    }
+
+    // Ease in-out over [0, steps].
+    int ease(int step, int steps)
+    {
+        int t = step * 256 / steps;
+        int eased = t < 128 ? (2 * t * t) / 256 : 256 - (2 * (256 - t) * (256 - t)) / 256;
+        return eased;
+    }
+
     class battle
     {
 
@@ -67,14 +104,13 @@ namespace
         explicit battle(session& session) :
             _session(session),
             _hero(session.state.hero),
-            _bg(session.battle_forest ? bn::regular_bg_items::battle_forest.create_bg(8, 48) :
-                                        bn::regular_bg_items::battle_meadow.create_bg(8, 48)),
-            _portrait(bn::sprite_items::portrait_hero.create_sprite(sx(4 + 32), sy(160 - 32))),
+            _bg(session.battle_forest ? bn::regular_bg_items::battle_forest.create_bg(0, bg_y) :
+                                        bn::regular_bg_items::battle_meadow.create_bg(0, bg_y)),
+            _hero_sprite(bn::sprite_items::hero_battle.create_sprite(0, 0)),
             _layer(1)
         {
             _bg.set_priority(3);
-            _portrait.set_bg_priority(0);
-            _portrait.set_z_order(5);
+            _hero_sprite.set_bg_priority(2);
 
             formation f = formation_for_symbol(session.battle_formation, _random.get_int(1024));
             int count = 0;
@@ -84,7 +120,11 @@ namespace
                 count += slot >= 0;
             }
 
-            constexpr int positions[3][3] = { { -24, 0, 0 }, { -64, 16, 0 }, { -92, -28, 36 } };
+            constexpr int positions[3][3][2] = {
+                { { 134, 98 }, { 0, 0 }, { 0, 0 } },
+                { { 126, 90 }, { 186, 96 }, { 0, 0 } },
+                { { 110, 88 }, { 160, 98 }, { 208, 88 } },
+            };
             int position = 0;
 
             for(int slot : f.enemies)
@@ -98,20 +138,27 @@ namespace
                 b.def = &enemy(slot);
                 b.hp = b.def->hp;
                 b.alive = true;
-                b.x = positions[count - 1][position];
-                b.sprite = b.def->battle_sprite->create_sprite(b.x, enemy_y);
+                b.x = positions[count - 1][position][0];
+                b.y = positions[count - 1][position][1];
+                b.sprite = b.def->battle_sprite->create_sprite(0, 0);
                 b.sprite->set_bg_priority(2);
                 ++position;
             }
 
             _enemies_count = count;
+            _apply_view();
         }
 
         scene_type run()
         {
             bn::bg_palettes::set_transparent_color(bn::color(3, 2, 6));
             _draw_status();
+
+            // Intro: the camera sweeps in from the enemies' side.
+            _cam = 60;
+            _apply_view();
             fade_in(16, bn::color(31, 31, 31));
+            _pan_to(0, 24);
 
             if(_enemies_count == 1)
             {
@@ -159,7 +206,8 @@ namespace
                     if(_enemies[index].alive)
                     {
                         order[actors] = index;
-                        speeds[actors] = _enemies[index].def->spd + _random.get_int(_enemies[index].def->spd / 2 + 2);
+                        speeds[actors] = _enemies[index].def->spd +
+                                _random.get_int(_enemies[index].def->spd / 2 + 2);
                         ++actors;
                     }
                 }
@@ -199,6 +247,8 @@ namespace
                         return _victory();
                     }
                 }
+
+                _clear_message();
             }
         }
 
@@ -206,7 +256,7 @@ namespace
         session& _session;
         hero_stats& _hero;
         bn::regular_bg_ptr _bg;
-        bn::sprite_ptr _portrait;
+        bn::sprite_ptr _hero_sprite;
         window_layer _layer;
         battler _enemies[max_enemies];
         int _enemies_count = 0;
@@ -214,14 +264,50 @@ namespace
         text_sprites _status_text;
         text_sprites _message_text;
         bn::vector<popup, 4> _popups;
+        bn::fixed _cam;
+        bn::fixed _hero_x = hero_home_x;
+        bn::fixed _hero_y = hero_home_y;
+        int _hero_pose = pose_idle0;
+        bool _hero_idle = true;
         int _counter = 0;
         int _shake = 0;
+        int _last_command = 0;
 
         // ---------------------------------------------------------------------------------------------------------
-        // Frame update and helpers
+        // View
         // ---------------------------------------------------------------------------------------------------------
 
-        void _frame()
+        void _apply_view()
+        {
+            int offset = 0;
+
+            if(_shake > 0)
+            {
+                offset = (_shake % 4) < 2 ? 3 : -3;
+            }
+
+            bn::fixed cam = _cam - offset;
+            _bg.set_position(-cam, bg_y);
+
+            for(int index = 0; index < _enemies_count; ++index)
+            {
+                battler& b = _enemies[index];
+
+                if(b.sprite)
+                {
+                    bn::fixed x = b.x + b.ox - cam;
+                    bn::fixed y = b.y + b.oy;
+                    b.sprite->set_position(x - 120, y - 30 - 80);
+                    b.sprite->set_z_order(-y.integer());
+                }
+            }
+
+            _hero_sprite.set_tiles(bn::sprite_items::hero_battle.tiles_item(), _hero_pose);
+            _hero_sprite.set_position(_hero_x - cam - 120, _hero_y - 28 - 80);
+            _hero_sprite.set_z_order(-_hero_y.integer());
+        }
+
+        void _animate()
         {
             ++_counter;
 
@@ -234,6 +320,11 @@ namespace
                     int frame = ((_counter + index * 7) / 14) % 4;
                     b.sprite->set_tiles(b.def->battle_sprite->tiles_item(), frame == 3 ? 1 : frame);
                 }
+            }
+
+            if(_hero_idle)
+            {
+                _hero_pose = (_counter / 24) % 2 ? pose_idle1 : pose_idle0;
             }
 
             for(int index = 0; index < _popups.size(); )
@@ -262,19 +353,21 @@ namespace
             if(_shake > 0)
             {
                 --_shake;
-                int offset = _shake == 0 ? 0 : ((_shake % 4) < 2 ? 3 : -3);
-                _bg.set_position(8 + offset, 48);
-
-                for(int index = 0; index < _enemies_count; ++index)
-                {
-                    if(_enemies[index].sprite)
-                    {
-                        _enemies[index].sprite->set_x(_enemies[index].x + offset);
-                    }
-                }
             }
 
+            _apply_view();
+        }
+
+        void _frame()
+        {
+            _animate();
             bn::core::update();
+        }
+
+        // Used as the per-frame callback of menus (they call bn::core::update themselves).
+        void _frame_no_update()
+        {
+            _animate();
         }
 
         void _wait(int frames)
@@ -285,12 +378,46 @@ namespace
             }
         }
 
+        void _pan_to(bn::fixed target, int frames)
+        {
+            bn::fixed start = _cam;
+
+            for(int step = 1; step <= frames; ++step)
+            {
+                _cam = lerp(start, target, ease(step, frames), 256);
+                _frame();
+            }
+        }
+
+        void _set_pose(int pose)
+        {
+            _hero_idle = false;
+            _hero_pose = pose;
+            _apply_view();
+        }
+
+        void _set_idle()
+        {
+            _hero_idle = true;
+            _hero_sprite.set_horizontal_flip(false);
+        }
+
+        // Camera position that frames the given enemy between the hero and the target.
+        bn::fixed _cam_for(const battler& b) const
+        {
+            return bn::clamp(bn::fixed(b.x - 150) / 2 + 16, bn::fixed(-24), bn::fixed(56));
+        }
+
+        // ---------------------------------------------------------------------------------------------------------
+        // UI
+        // ---------------------------------------------------------------------------------------------------------
+
         void _message(const bn::string_view& text, int frames = 50)
         {
             _message_text.clear();
-            _layer.draw_window(0, 0, 30, 4);
+            _layer.draw_window(0, 16, 30, 4);
             _layer.commit();
-            print(12, 8, text, _message_text);
+            print(12, 136, text, _message_text);
 
             for(int index = 0; index < frames; ++index)
             {
@@ -306,23 +433,24 @@ namespace
         void _clear_message()
         {
             _message_text.clear();
-            _layer.clear_rect(0, 0, 30, 4);
+            _layer.clear_rect(0, 16, 30, 4);
             _layer.commit();
         }
 
+        // Compact Golden Sun style status panel in the top right corner.
         void _draw_status()
         {
             _status_text.clear();
-            _layer.draw_window(0, 12, 30, 8);
-            print(76, 102, "Kaito", _status_text, text_color::pink);
-            print(124, 102, bn::format<12>("Lv {}", _hero.level), _status_text, text_color::yellow);
-            print(76, 118, "HP", _status_text);
-            print(76, 134, "MP", _status_text);
+            _layer.draw_window(17, 0, 13, 5);
+            print_small(144, 8, "KAITO", _status_text, text_color::pink);
+            print_small_right(232, 8, bn::format<12>("Lv {}", _hero.level), _status_text, text_color::yellow);
+            print_small(144, 16, "HP", _status_text);
+            print_small(144, 24, "MP", _status_text);
             text_color hp_color = _hero.hp * 4 <= _hero.max_hp ? text_color::red : text_color::white;
-            print(172, 118, bn::format<16>("{}/{}", _hero.hp, _hero.max_hp), _status_text, hp_color);
-            print(172, 134, bn::format<16>("{}/{}", _hero.mp, _hero.max_mp), _status_text);
-            _layer.draw_bar(13, 16, 7, _hero.hp, _hero.max_hp, bar_kind::hp);
-            _layer.draw_bar(13, 18, 7, _hero.mp, _hero.max_mp, bar_kind::mp);
+            print_small_right(232, 16, bn::format<16>("{}/{}", _hero.hp, _hero.max_hp), _status_text, hp_color);
+            print_small_right(232, 24, bn::format<16>("{}/{}", _hero.mp, _hero.max_mp), _status_text);
+            _layer.draw_bar(20, 2, 4, _hero.hp, _hero.max_hp, bar_kind::hp);
+            _layer.draw_bar(20, 3, 4, _hero.mp, _hero.max_mp, bar_kind::mp);
             _layer.commit();
         }
 
@@ -336,6 +464,11 @@ namespace
             popup p;
             print_centered(x, y, text, p.sprites, color);
             _popups.push_back(bn::move(p));
+        }
+
+        int _enemy_screen_x(const battler& b) const
+        {
+            return (b.x - _cam).integer();
         }
 
         int _alive_enemies() const
@@ -369,31 +502,67 @@ namespace
             return bn::max(1, value * (88 + _random.get_int(25)) / 100);
         }
 
-        // Screen x (0..239) of an enemy center.
-        int _enemy_screen_x(const battler& b) const
-        {
-            return b.x + 120;
-        }
-
         // ---------------------------------------------------------------------------------------------------------
         // Player input
         // ---------------------------------------------------------------------------------------------------------
 
+        // 2x2 command grid in the bottom right corner.
+        int _command_grid()
+        {
+            constexpr bn::string_view commands[] = { "Attack", "Skill", "Item", "Run" };
+            constexpr int window_x = 16;
+            constexpr int window_y = 14;
+            _clear_message();
+            _layer.draw_window(window_x, window_y, 14, 6);
+            _layer.commit();
+
+            text_sprites texts;
+
+            for(int index = 0; index < 4; ++index)
+            {
+                print(window_x * 8 + 18 + (index % 2) * 56, window_y * 8 + 8 + (index / 2) * 16, commands[index],
+                      texts);
+            }
+
+            bn::sprite_ptr cursor = detail::create_cursor();
+            int selected = _last_command;
+            int counter = 0;
+
+            while(true)
+            {
+                if(counter > 0)
+                {
+                    if(bn::keypad::left_pressed() || bn::keypad::right_pressed())
+                    {
+                        selected ^= 1;
+                    }
+                    else if(bn::keypad::up_pressed() || bn::keypad::down_pressed())
+                    {
+                        selected ^= 2;
+                    }
+                    else if(bn::keypad::a_pressed())
+                    {
+                        break;
+                    }
+                }
+
+                ++counter;
+                int bob = (counter / 8) % 2;
+                cursor.set_position(sx(window_x * 8 + 8 + (selected % 2) * 56 + bob),
+                                    sy(window_y * 8 + 12 + (selected / 2) * 16));
+                _frame_no_update();
+                bn::core::update();
+            }
+
+            _layer.clear_rect(window_x, window_y, 14, 6);
+            _layer.commit();
+            _last_command = selected;
+            return selected;
+        }
+
         bool _choose_action(hero_action& action)
         {
-            _clear_message();
-
-            constexpr bn::string_view commands[] = { "Attack", "Skill", "Item", "Run" };
-            menu_spec spec;
-            spec.x = 22;
-            spec.y = 2;
-            spec.width = 8;
-            spec.items = commands;
-            spec.count = 4;
-            spec.cancelable = false;
-            spec.initial = _last_command;
-            int command = run_menu(_layer, spec, [this]{ _frame_no_update(); });
-            _last_command = command;
+            int command = _command_grid();
 
             if(command == 0)
             {
@@ -423,27 +592,9 @@ namespace
             return true;
         }
 
-        int _last_command = 0;
-
-        void _frame_no_update()
-        {
-            // Animations during menus (run_menu calls bn::core::update itself).
-            ++_counter;
-
-            for(int index = 0; index < _enemies_count; ++index)
-            {
-                battler& b = _enemies[index];
-
-                if(b.alive && b.sprite)
-                {
-                    int frame = ((_counter + index * 7) / 14) % 4;
-                    b.sprite->set_tiles(b.def->battle_sprite->tiles_item(), frame == 3 ? 1 : frame);
-                }
-            }
-        }
-
         int _choose_target()
         {
+            _clear_message();
             int target = _first_alive();
             bn::sprite_ptr arrow = bn::sprite_items::target_arrow.create_sprite(0, 0);
             arrow.set_bg_priority(0);
@@ -457,15 +608,16 @@ namespace
                 {
                     shown = target;
                     name.clear();
-                    _layer.draw_window(0, 0, 30, 4);
+                    _layer.draw_window(0, 16, 30, 4);
                     _layer.commit();
-                    print(12, 8, _enemies[target].def->name, name, text_color::yellow);
-                    print_right(228, 8, bn::format<16>("HP {}", _enemies[target].hp), name);
+                    print(12, 136, _enemies[target].def->name, name, text_color::yellow);
+                    print_right(228, 136, bn::format<16>("HP {}", _enemies[target].hp), name);
                 }
 
                 ++counter;
+                const battler& b = _enemies[target];
                 arrow.set_tiles(bn::sprite_items::target_arrow.tiles_item(), (counter / 10) % 2);
-                arrow.set_position(_enemies[target].x, enemy_y - 34);
+                arrow.set_position(sx(_enemy_screen_x(b)), sy(b.y - 64));
 
                 if(counter > 1)
                 {
@@ -518,7 +670,7 @@ namespace
                     items[count] = labels[count];
                     skill_ids[count] = index;
 
-                    if(def.mp > _hero.mp)
+                    if(def.mp > _hero.mp || (def.heal && _hero.hp >= _hero.max_hp))
                     {
                         disabled |= 1u << count;
                     }
@@ -528,14 +680,14 @@ namespace
             }
 
             text_sprites header;
-            _layer.draw_window(0, 0, 30, 4);
+            _layer.draw_window(0, 16, 30, 4);
             _layer.commit();
-            print(12, 8, "Skill (MP cost)", header, text_color::pink);
-            print_right(228, 8, bn::format<16>("MP {}", _hero.mp), header, text_color::blue);
+            print(12, 136, "Skill (MP cost)", header, text_color::pink);
+            print_right(228, 136, bn::format<16>("MP {}", _hero.mp), header, text_color::blue);
 
             menu_spec spec;
             spec.x = 13;
-            spec.y = 2;
+            spec.y = 16 - (count * 2 + 2);
             spec.width = 17;
             spec.items = items;
             spec.count = count;
@@ -576,7 +728,7 @@ namespace
             bn::string_view items[] = { potion, ether };
             menu_spec spec;
             spec.x = 18;
-            spec.y = 4;
+            spec.y = 14;
             spec.width = 12;
             spec.items = items;
             spec.count = 2;
@@ -623,7 +775,19 @@ namespace
 
             if(_random.get_int(100) < chance)
             {
-                _message("Kaito ran away!", 40);
+                _message("Kaito ran away!", 20);
+
+                // Turn around and dash off screen.
+                _hero_sprite.set_horizontal_flip(true);
+
+                for(int step = 0; step < 16; ++step)
+                {
+                    _set_pose(step / 4 % 2 ? pose_run1 : pose_run0);
+                    _hero_x -= 4;
+                    _hero_y += 1;
+                    _frame();
+                }
+
                 return true;
             }
 
@@ -633,9 +797,9 @@ namespace
 
         void _play_fx(const bn::sprite_item& item, int x, int y, int frames_per_step = 3)
         {
-            bn::sprite_ptr fx = item.create_sprite(x, y);
+            bn::sprite_ptr fx = item.create_sprite(sx(x), sy(y));
             fx.set_bg_priority(1);
-            fx.set_z_order(-5);
+            fx.set_z_order(-200);
 
             for(int step = 0; step < 4; ++step)
             {
@@ -647,20 +811,20 @@ namespace
         void _hit_enemy(int target, int damage, bool magic)
         {
             battler& b = _enemies[target];
-            _play_fx(magic ? bn::sprite_items::fx_burst : bn::sprite_items::fx_slash, b.x, enemy_y);
+            _play_fx(magic ? bn::sprite_items::fx_burst : bn::sprite_items::fx_slash, _enemy_screen_x(b), b.y - 28);
 
             b.hp -= damage;
-            _popup(_enemy_screen_x(b), 40, bn::to_string<12>(damage), text_color::white);
+            _popup(_enemy_screen_x(b), b.y - 52, bn::to_string<12>(damage), text_color::white);
 
             for(int blink = 0; blink < 12; ++blink)
             {
                 b.sprite->set_visible(blink % 4 < 2);
-                b.sprite->set_x(b.x + (blink % 2 ? 2 : -2));
+                b.ox = blink % 2 ? 2 : -2;
                 _frame();
             }
 
             b.sprite->set_visible(true);
-            b.sprite->set_x(b.x);
+            b.ox = 0;
 
             if(b.hp <= 0)
             {
@@ -681,6 +845,88 @@ namespace
             }
         }
 
+        // Dash to the target, slash, and run back.
+        void _melee(int target, int damage, bool critical)
+        {
+            battler& b = _enemies[target];
+            bn::fixed target_x = b.x - 26;
+            bn::fixed target_y = b.y + 14;
+            bn::fixed cam_target = _cam_for(b);
+            constexpr int run_frames = 16;
+
+            for(int step = 1; step <= run_frames; ++step)
+            {
+                int e = ease(step, run_frames);
+                _hero_x = lerp(hero_home_x, target_x, e, 256);
+                _hero_y = lerp(hero_home_y, target_y, e, 256);
+                _cam = lerp(0, cam_target, e, 256);
+                _hero_sprite.set_scale(lerp(1, bn::fixed(0.8), e, 256));
+                _set_pose(step / 4 % 2 ? pose_run1 : pose_run0);
+                _frame();
+            }
+
+            _set_pose(pose_windup);
+            _wait(8);
+
+            if(critical)
+            {
+                set_fade(bn::color(31, 31, 31), 2, 4);
+                _wait(2);
+                clear_fade();
+            }
+
+            _set_pose(pose_slash);
+            _hit_enemy(target, damage, false);
+            _wait(6);
+
+            _hero_sprite.set_horizontal_flip(true);
+
+            for(int step = 1; step <= run_frames; ++step)
+            {
+                int e = ease(step, run_frames);
+                _hero_x = lerp(target_x, hero_home_x, e, 256);
+                _hero_y = lerp(target_y, hero_home_y, e, 256);
+                _cam = lerp(cam_target, 0, e, 256);
+                _hero_sprite.set_scale(lerp(bn::fixed(0.8), 1, e, 256));
+                _set_pose(step / 4 % 2 ? pose_run1 : pose_run0);
+                _frame();
+            }
+
+            _hero_sprite.remove_affine_mat();
+            _hero_x = hero_home_x;
+            _hero_y = hero_home_y;
+            _cam = 0;
+            _set_idle();
+        }
+
+        void _cast_glow()
+        {
+            _set_pose(pose_cast);
+
+            for(int step = 0; step < 3; ++step)
+            {
+                _play_fx(bn::sprite_items::fx_heal, (_hero_x + 10).integer(), (_hero_y - 52).integer(), 3);
+            }
+        }
+
+        void _heal_hero(int amount, bool mp)
+        {
+            _play_fx(bn::sprite_items::fx_heal, _hero_x.integer(), (_hero_y - 30).integer(), 5);
+
+            if(mp)
+            {
+                _hero.mp += amount;
+                _popup(_hero_x.integer(), 70, bn::to_string<12>(amount), text_color::blue);
+            }
+            else
+            {
+                _hero.hp += amount;
+                _popup(_hero_x.integer(), 70, bn::to_string<12>(amount), text_color::green);
+            }
+
+            _draw_status();
+        }
+
         void _hero_act(const hero_action& action)
         {
             switch(action.type)
@@ -690,7 +936,7 @@ namespace
             {
                 int target = _enemies[action.target].alive ? action.target : _first_alive();
                 battler& b = _enemies[target];
-                _message("Kaito attacks!", 16);
+                _message("Kaito attacks!", 12);
 
                 int damage = _vary(bn::max(1, _hero.atk - b.def->def / 2));
                 bool critical = _random.get_int(12) == 0;
@@ -698,13 +944,10 @@ namespace
                 if(critical)
                 {
                     damage = damage * 3 / 2;
-                    set_fade(bn::color(31, 31, 31), 2, 4);
-                    _wait(2);
-                    clear_fade();
-                    _message("Critical hit!", 16);
+                    _message("Critical hit!", 12);
                 }
 
-                _hit_enemy(target, damage, false);
+                _melee(target, damage, critical);
                 break;
             }
 
@@ -713,19 +956,21 @@ namespace
                 const skill_def& def = skill(action.index);
                 _hero.mp -= def.mp;
                 _draw_status();
-                _message(bn::format<48>("Kaito casts {}!", def.name), 24);
+                _message(bn::format<48>("Kaito casts {}!", def.name), 16);
 
                 if(def.heal)
                 {
+                    _cast_glow();
                     int amount = bn::min(_vary(_hero.mag * def.power / 100 + 8), _hero.max_hp - _hero.hp);
-                    _play_fx(bn::sprite_items::fx_heal, sx(36), sy(110), 5);
-                    _hero.hp += amount;
-                    _popup(36, 90, bn::to_string<12>(amount), text_color::green);
-                    _draw_status();
+                    _heal_hero(amount, false);
                     _message(bn::format<48>("Kaito recovered {} HP!", amount), 30);
                 }
                 else if(def.all_targets)
                 {
+                    bool magic = def.magic;
+                    _cast_glow();
+                    _pan_to(24, 12);
+
                     if(def.name == "Starfall")
                     {
                         // Anime finisher flash.
@@ -743,35 +988,40 @@ namespace
                         if(_enemies[index].alive)
                         {
                             battler& b = _enemies[index];
-                            int stat = def.magic ? _hero.mag : _hero.atk;
-                            int defense = def.magic ? b.def->def / 4 : b.def->def / 2;
+                            int stat = magic ? _hero.mag : _hero.atk;
+                            int defense = magic ? b.def->def / 4 : b.def->def / 2;
                             int damage = _vary(bn::max(1, stat * def.power / 100 - defense));
-                            _hit_enemy(index, damage, def.magic);
+                            _hit_enemy(index, damage, magic);
                         }
                     }
+
+                    _pan_to(0, 12);
                 }
                 else
                 {
                     int target = _enemies[action.target].alive ? action.target : _first_alive();
                     battler& b = _enemies[target];
+                    _cast_glow();
+                    _pan_to(_cam_for(b), 12);
                     int damage = _vary(bn::max(1, _hero.mag * def.power / 100 - b.def->def / 4));
                     _hit_enemy(target, damage, true);
+                    _pan_to(0, 12);
                 }
 
+                _set_idle();
                 break;
             }
 
             case action_type::item:
             {
+                _set_pose(pose_cast);
+
                 if(action.index == 0)
                 {
                     --_hero.potions;
                     int amount = bn::min(40, _hero.max_hp - _hero.hp);
                     _message("Kaito drinks a Potion!", 20);
-                    _play_fx(bn::sprite_items::fx_heal, sx(36), sy(110), 5);
-                    _hero.hp += amount;
-                    _popup(36, 90, bn::to_string<12>(amount), text_color::green);
-                    _draw_status();
+                    _heal_hero(amount, false);
                     _message(bn::format<48>("Kaito recovered {} HP!", amount), 30);
                 }
                 else
@@ -779,13 +1029,11 @@ namespace
                     --_hero.ethers;
                     int amount = bn::min(15, _hero.max_mp - _hero.mp);
                     _message("Kaito drinks an Ether!", 20);
-                    _play_fx(bn::sprite_items::fx_heal, sx(36), sy(110), 5);
-                    _hero.mp += amount;
-                    _popup(36, 90, bn::to_string<12>(amount), text_color::blue);
-                    _draw_status();
+                    _heal_hero(amount, true);
                     _message(bn::format<48>("Kaito recovered {} MP!", amount), 30);
                 }
 
+                _set_idle();
                 break;
             }
 
@@ -798,41 +1046,82 @@ namespace
         // Enemy actions
         // ---------------------------------------------------------------------------------------------------------
 
-        void _lunge(battler& b)
+        // The enemy leaps toward the camera / hero and grows a bit (perspective), then returns.
+        void _lunge_out(battler& b)
         {
-            for(int step = 0; step < 6; ++step)
+            bn::fixed dx = (bn::fixed(hero_home_x) - b.x) * bn::fixed(0.45);
+            bn::fixed dy = (bn::fixed(hero_home_y) - b.y) * bn::fixed(0.45);
+            constexpr int frames = 10;
+
+            for(int step = 1; step <= frames; ++step)
             {
-                b.sprite->set_y(enemy_y + step * 2);
+                int e = ease(step, frames);
+                b.ox = lerp(0, dx, e, 256);
+                b.oy = lerp(0, dy, e, 256) - (step * (frames - step)) / 4;
+                b.sprite->set_scale(lerp(1, bn::fixed(1.2), e, 256));
+                _cam = lerp(0, -16, e, 256);
+                _frame();
+            }
+        }
+
+        void _lunge_back(battler& b)
+        {
+            bn::fixed sx0 = b.ox;
+            bn::fixed sy0 = b.oy;
+            constexpr int frames = 10;
+
+            for(int step = 1; step <= frames; ++step)
+            {
+                int e = ease(step, frames);
+                b.ox = lerp(sx0, 0, e, 256);
+                b.oy = lerp(sy0, 0, e, 256);
+                b.sprite->set_scale(lerp(bn::fixed(1.2), 1, e, 256));
+                _cam = lerp(-16, 0, e, 256);
                 _frame();
             }
 
-            for(int step = 6; step >= 0; --step)
-            {
-                b.sprite->set_y(enemy_y + step * 2);
-                _frame();
-            }
+            b.sprite->remove_affine_mat();
+            b.ox = 0;
+            b.oy = 0;
+            _cam = 0;
         }
 
         void _hurt_hero(int damage)
         {
             if(_random.get_int(16) == 0)
             {
-                _message("Kaito dodged the attack!", 30);
+                // Quick sidestep.
+                for(int step = 0; step < 6; ++step)
+                {
+                    _hero_x = hero_home_x - step * 2;
+                    _frame();
+                }
+
+                _message("Kaito dodged the attack!", 24);
+                _hero_x = hero_home_x;
                 return;
             }
 
             _shake = 16;
             _hero.hp = bn::max(0, _hero.hp - damage);
-            _popup(36, 90, bn::to_string<12>(damage), text_color::red);
+            _popup(_hero_x.integer(), 70, bn::to_string<12>(damage), text_color::red);
             _draw_status();
+            _set_pose(pose_hurt);
 
-            for(int blink = 0; blink < 12; ++blink)
+            for(int blink = 0; blink < 14; ++blink)
             {
-                _portrait.set_visible(blink % 4 < 2);
+                _hero_sprite.set_visible(blink % 4 < 2);
+                _hero_x = hero_home_x - (blink < 7 ? blink : 14 - blink);
                 _frame();
             }
 
-            _portrait.set_visible(true);
+            _hero_sprite.set_visible(true);
+            _hero_x = hero_home_x;
+
+            if(_hero.hp > 0)
+            {
+                _set_idle();
+            }
         }
 
         void _enemy_act(battler& b)
@@ -843,9 +1132,10 @@ namespace
             if(b.charging)
             {
                 b.charging = false;
-                _message(bn::format<48>("{} unleashes {}!", b.def->name, b.def->special_name), 24);
-                _lunge(b);
+                _message(bn::format<48>("{} unleashes {}!", b.def->name, b.def->special_name), 20);
+                _lunge_out(b);
                 _hurt_hero(_vary(physical * 9 / 5));
+                _lunge_back(b);
                 return;
             }
 
@@ -868,9 +1158,10 @@ namespace
 
             if(! special)
             {
-                _message(bn::format<48>("{} attacks!", b.def->name), 20);
-                _lunge(b);
+                _message(bn::format<48>("{} attacks!", b.def->name), 16);
+                _lunge_out(b);
                 _hurt_hero(_vary(physical));
+                _lunge_back(b);
                 return;
             }
 
@@ -884,17 +1175,21 @@ namespace
 
             case enemy_special::fire:
             {
-                _message(bn::format<48>("{} uses {}!", b.def->name, b.def->special_name), 24);
-                _play_fx(bn::sprite_items::fx_burst, sx(36), sy(110));
+                _message(bn::format<48>("{} uses {}!", b.def->name, b.def->special_name), 20);
+                _pan_to(-16, 10);
+                _play_fx(bn::sprite_items::fx_burst, (_hero_x + 16).integer(), (_hero_y - 30).integer());
                 _hurt_hero(_vary(bn::max(1, b.def->atk * 6 / 5 - _hero.def / 4)));
+                _pan_to(0, 10);
                 break;
             }
 
             case enemy_special::spores:
             {
-                _message(bn::format<48>("{} releases {}!", b.def->name, b.def->special_name), 24);
-                _play_fx(bn::sprite_items::fx_heal, sx(36), sy(110), 4);
+                _message(bn::format<48>("{} releases {}!", b.def->name, b.def->special_name), 20);
+                _pan_to(-16, 10);
+                _play_fx(bn::sprite_items::fx_heal, (_hero_x + 16).integer(), (_hero_y - 30).integer(), 4);
                 _hurt_hero(_vary(bn::max(1, physical * 2 / 3)));
+                _pan_to(0, 10);
 
                 if(_hero.hp > 0)
                 {
@@ -913,12 +1208,13 @@ namespace
 
             case enemy_special::multi:
             {
-                _message(bn::format<48>("{} uses {}!", b.def->name, b.def->special_name), 20);
+                _message(bn::format<48>("{} uses {}!", b.def->name, b.def->special_name), 16);
 
                 for(int hit = 0; hit < 2 && _hero.hp > 0; ++hit)
                 {
-                    _lunge(b);
+                    _lunge_out(b);
                     _hurt_hero(_vary(bn::max(1, physical * 2 / 3)));
+                    _lunge_back(b);
                 }
 
                 break;
@@ -946,7 +1242,8 @@ namespace
                 boss |= _enemies[index].def->boss;
             }
 
-            _wait(10);
+            _set_pose(pose_victory);
+            _pan_to(-20, 20);
             _message("Victory!", 50);
             _message(bn::format<48>("Gained {} EXP and {} gold.", exp, gold), 80);
             _hero.gold += gold;
@@ -957,7 +1254,7 @@ namespace
             if(result.levels)
             {
                 _draw_status();
-                _play_fx(bn::sprite_items::fx_heal, sx(36), sy(110), 5);
+                _play_fx(bn::sprite_items::fx_heal, _hero_x.integer(), (_hero_y - 30).integer(), 5);
                 _message(bn::format<48>("Kaito reached level {}!", _hero.level), 80);
                 _message(bn::format<48>("HP+{} MP+{} ATK+{} DEF+{}", result.hp, result.mp, result.atk,
                                         result.def), 90);
@@ -996,7 +1293,6 @@ namespace
 
             // Hide the status panel while the goddess talks.
             _status_text.clear();
-            _portrait.set_visible(false);
             _layer.clear();
             _layer.commit();
 
@@ -1010,13 +1306,20 @@ namespace
                 show_dialog(_layer, spec, [this]{ _frame_no_update(); });
             }
 
-            _portrait.set_visible(true);
             _draw_status();
         }
 
         scene_type _defeat()
         {
-            _wait(20);
+            _set_pose(pose_hurt);
+
+            for(int step = 0; step < 20; ++step)
+            {
+                _hero_y = hero_home_y + step / 4;
+                _hero_sprite.set_vertical_scale(1 - bn::fixed(step) / 60);
+                _frame();
+            }
+
             _message("Kaito has fallen...", 90);
             fade_out(40);
             return scene_type::game_over;

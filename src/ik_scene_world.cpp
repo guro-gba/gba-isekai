@@ -9,6 +9,7 @@
 #include "bn_vector.h"
 
 #include "bn_regular_bg_items_world_map.h"
+#include "bn_regular_bg_items_world_overlay.h"
 #include "bn_sprite_items_crystal.h"
 #include "bn_sprite_items_hero_walk.h"
 #include "bn_sprite_items_npc_catgirl.h"
@@ -110,11 +111,19 @@ namespace
         return names[region];
     }
 
-    // Character frames: 0-1 down, 2-3 up, 4-5 side (right; left is flipped).
+    // Character frames: 0-2 down, 3-5 up, 6-8 side (right; left is flipped). Each direction has a standing frame
+    // and two stepping frames.
     int walk_frame(direction dir, int step)
     {
-        int base = dir == direction::down ? 0 : (dir == direction::up ? 2 : 4);
+        int base = dir == direction::down ? 0 : (dir == direction::up ? 3 : 6);
         return base + step;
+    }
+
+    // Walk cycle: step, stand, other step, stand.
+    int walk_step(int counter)
+    {
+        constexpr int cycle[] = { 1, 0, 2, 0 };
+        return cycle[(counter / 8) % 4];
     }
 
     struct world_enemy
@@ -152,6 +161,7 @@ namespace
             _state(session.state),
             _camera(bn::camera_ptr::create(0, 0)),
             _map(bn::regular_bg_items::world_map.create_bg(0, 0)),
+            _overlay(bn::regular_bg_items::world_overlay.create_bg(0, 0)),
             _hero(bn::sprite_items::hero_walk.create_sprite(0, 0)),
             _hero_shadow(bn::sprite_items::shadow.create_sprite(0, 0)),
             _crystal(bn::sprite_items::crystal.create_sprite(0, 0)),
@@ -160,6 +170,10 @@ namespace
         {
             _map.set_priority(3);
             _map.set_camera(_camera);
+
+            // Tree canopies are drawn above the characters, so they can walk behind trees.
+            _overlay.set_priority(1);
+            _overlay.set_camera(_camera);
 
             _x = int(_state.x);
             _y = int(_state.y);
@@ -297,6 +311,7 @@ namespace
         game_state& _state;
         bn::camera_ptr _camera;
         bn::regular_bg_ptr _map;
+        bn::regular_bg_ptr _overlay;
         bn::sprite_ptr _hero;
         bn::sprite_ptr _hero_shadow;
         bn::sprite_ptr _crystal;
@@ -462,7 +477,7 @@ namespace
                 _step_counter = 0;
             }
 
-            int step = (_step_counter / 10) % 2;
+            int step = _moving && animate ? walk_step(_step_counter) : 0;
             _hero.set_tiles(bn::sprite_items::hero_walk.tiles_item(), walk_frame(_dir, step));
             _hero.set_horizontal_flip(_dir == direction::left);
             _hero.set_position(wx(_x), wy(_y - 14));
