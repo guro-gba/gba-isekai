@@ -84,15 +84,15 @@ namespace
         bn::bg_palettes::set_transparent_color(bn::color(31, 30, 31));
         window_layer layer(0);
 
-        // 256x512 background with 320 pixels of art: scroll from her robe (y 160) up to her face (y 0).
-        bn::regular_bg_ptr image = bn::regular_bg_items::goddess_tall.create_bg(0, 176 - 160);
+        // 256x512 background with 288 pixels of art: scroll from her gown (y 128) up to her face (y 0).
+        bn::regular_bg_ptr image = bn::regular_bg_items::goddess_tall.create_bg(0, 176 - 128);
         image.set_priority(2);
-        bn::fixed scroll = 160;
+        bn::fixed scroll = 128;
 
         auto update = [&]{
             if(scroll > 0)
             {
-                scroll -= bn::fixed(0.2);
+                scroll -= bn::fixed(0.16);
 
                 if(scroll < 0)
                 {

@@ -70,9 +70,11 @@ B removes the last action, and Select repeats last turn's plan.
 
 ## Art
 
-The overworld (tiles, houses, props, characters and map monsters), Kaito's battle sprite, every background and the
-story illustrations are original pixel art drawn by code in `tools/pixelart.py`, `tools/art_world.py` (big scale
-town and outskirts) and `tools/art_story.py` (cutscenes and the goddess):
+Sprite sheets and tile art (map tiles, houses, props, characters and map monsters, Kaito's battle sprite, battle
+and title backgrounds) are original pixel art drawn by code in `tools/pixelart.py` and `tools/art_world.py` (big
+scale town and outskirts). Illustrations are free art: the opening cutscene and the goddess are composed by
+`tools/art_cutscenes.py` from CC0 visual novel art and public domain clipart (cropped, scaled, color graded and
+recolored). For the drawn-by-code art:
 
 - Characters are hand pixeled ASCII templates (front, back and side views with stepping legs) recolored per
   character, with accessories like the hero's red scarf, the elder's beard and the catgirl's ears.
@@ -83,7 +85,7 @@ town and outskirts) and `tools/art_story.py` (cutscenes and the goddess):
 - Kaito's battle poses, the trees, the golem and the props use a small "paper doll" renderer: flat shapes that get
   cel shading and line art.
 
-The character portraits and the battle monsters come from free CC-BY packs on OpenGameArt (see
+The cutscene art, character portraits and battle monsters come from free packs (see
 [assets_src/CREDITS.md](assets_src/CREDITS.md)). They get recolored to match: shared indigo line art, cel-shade
 grading, and the monsters are scaled 2x with a new thin outline.
 
@@ -130,4 +132,4 @@ This produces `isekai-chronicle.gba`, which you can play on mGBA or on real hard
 | `tools/gen_assets.py` | Asset pipeline and world map layout |
 | `tools/pixelart.py` | Original pixel art drawn by code: characters, monsters, battle hero, tiles |
 | `tools/art_world.py` | Big scale town and outskirts art |
-| `tools/art_story.py` | Opening cutscene and goddess illustrations |
+| `tools/art_cutscenes.py` | Opening cutscene and goddess illustrations, composed from free art |

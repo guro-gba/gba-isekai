@@ -31,7 +31,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pixelart  # noqa: E402
 import art_world  # noqa: E402
-import art_story  # noqa: E402
+import art_cutscenes  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'assets_src')
@@ -306,8 +306,12 @@ def save_regular_bg(name, img, bg_color=(0, 0, 0), max_banks=12):
                 if best is None or score < best[0]:
                     best = (score, b)
         if best is None and len(banks) < max_banks:
-            banks.append([])
-            best = (len(colors), len(banks) - 1)
+            # New bank with (at most) the 15 most used colors of this tile; the rest get remapped.
+            top = sorted(colors, key=lambda c: -counts[c])[:15]
+            banks.append(list(top))
+            remap = {c: min(top, key=lambda k: _color_distance(c, k)) for c in colors if c not in top}
+            assignment[(tx, ty)] = (len(banks) - 1, remap)
+            continue
         if best is not None:
             bank = banks[best[1]]
             for c in sorted(colors, key=lambda c: -counts[c]):
@@ -418,8 +422,8 @@ def build_portraits():
 
     goddess = {
         (207, 182, 144): (255, 228, 208),   # skin
-        (147, 147, 136): (120, 208, 248),   # hair -> aqua
-        (116, 102, 88): (72, 136, 224),     # hair shade
+        (147, 147, 136): (236, 236, 248),   # hair -> silver (like her full body illustration)
+        (116, 102, 88): (184, 184, 216),    # hair shade
         (12, 8, 22): OUTLINE,
         (240, 250, 255): (255, 255, 255),
         (44, 75, 115): (248, 200, 96),      # robe -> gold
@@ -431,7 +435,7 @@ def build_portraits():
     }
     img = Image.open(os.path.join(SRC, 'pebonius_portraits', 'portrait11.png')).convert('RGBA')
     img = stylize(img, color_map=goddess)
-    img = _hair_shine(img, (120, 208, 248), (224, 248, 255))
+    img = _hair_shine(img, (236, 236, 248), (255, 255, 255))
     save_sprite('portrait_goddess', img)
 
 
@@ -1179,7 +1183,7 @@ def main():
     colors = build_world()
     build_title()
     build_battle_bgs()
-    art_story.build(save_regular_bg, _check_tiles)
+    art_cutscenes.build(save_regular_bg, _check_tiles)
     flush_palette_groups()
     print('Assets generated.')
 
