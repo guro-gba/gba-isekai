@@ -843,7 +843,7 @@ namespace
         // Returns true if the scene must end.
         bool _pause_menu(scene_type& next)
         {
-            constexpr bn::string_view items[] = { "Status", "Items", "Save", "Title" };
+            constexpr bn::string_view items[] = { "Status", "Skills", "Items", "Save", "Title" };
             int selected = 0;
 
             while(true)
@@ -853,7 +853,7 @@ namespace
                 spec.y = 1;
                 spec.width = 8;
                 spec.items = items;
-                spec.count = 4;
+                spec.count = 5;
                 spec.initial = selected;
                 spec.keep_window = true;
                 selected = run_menu(_layer, spec, [this]{ _idle_update(); });
@@ -869,17 +869,21 @@ namespace
                 }
                 else if(selected == 1)
                 {
-                    _items_menu();
+                    _skills_screen();
                 }
                 else if(selected == 2)
                 {
-                    _layer.clear_rect(21, 1, 8, 10);
+                    _items_menu();
+                }
+                else if(selected == 3)
+                {
+                    _layer.clear_rect(21, 1, 8, 12);
                     _layer.commit();
                     _save_prompt();
                 }
                 else
                 {
-                    _layer.clear_rect(21, 1, 8, 10);
+                    _layer.clear_rect(21, 1, 8, 12);
                     _layer.commit();
 
                     text_sprites question;
@@ -901,7 +905,7 @@ namespace
                 }
             }
 
-            _layer.clear_rect(21, 1, 8, 10);
+            _layer.clear_rect(21, 1, 8, 12);
             _layer.commit();
             return false;
         }
@@ -929,20 +933,17 @@ namespace
             print_small(12, 104, "BODY", texts, text_color::grey);
             print_small(12, 114, "School uniform", texts);
 
+            int skill_ids[max_skills];
+            int skills = sorted_skills(hero, skill_ids);
             print_small(124, 80, "SKILLS", texts, text_color::grey);
+            print_small(124, 90, skills ? bn::format<24>("{} learned", skills) : bn::string<24>("None yet"), texts);
 
-            for(int index = 0; index < skills_count; ++index)
+            if(skills)
             {
-                int y = 88 + index * 20;
-                int level = skill_level(hero, index);
-                print_small(124, y, skill(index).name, texts);
-                print_small_right(228, y, bn::format<8>("Lv {}", level), texts, text_color::yellow);
-
-                if(level < max_skill_level)
-                {
-                    _layer.draw_bar(17, (y + 15) / 8, 11, hero.skill_xp[index], skill_xp_needed(level),
-                                    bar_kind::exp);
-                }
+                print_small(124, 104, "BEST", texts, text_color::grey);
+                print_small(124, 114, skill(skill_ids[0]).name, texts);
+                print_small(124, 124, bn::format<8>("Lv {}", hero.skill_level[skill_ids[0]]), texts,
+                            text_color::yellow);
             }
 
             _layer.commit();
@@ -950,6 +951,90 @@ namespace
 
             while(! bn::keypad::a_pressed() && ! bn::keypad::b_pressed() && ! bn::keypad::start_pressed())
             {
+                _idle_update();
+                bn::core::update();
+            }
+
+            _layer.clear();
+            _layer.commit();
+        }
+
+        // Discovered skills, highest level first. Scrolls when there are more than fit on screen.
+        void _skills_screen()
+        {
+            const hero_stats& hero = _state.hero;
+            int ids[max_skills];
+            int count = sorted_skills(hero, ids);
+            constexpr int rows_per_page = 5;
+            int first = 0;
+            text_sprites texts;
+            bool redraw = true;
+
+            while(true)
+            {
+                if(redraw)
+                {
+                    redraw = false;
+                    texts.clear();
+                    _layer.clear();
+                    _layer.draw_window(0, 0, 30, 20);
+                    print(12, 6, "Skills", texts, text_color::pink);
+
+                    if(count == 0)
+                    {
+                        print(12, 40, "No skills yet.", texts);
+                        print(12, 58, "Practice makes perfect!", texts, text_color::grey);
+                    }
+                    else
+                    {
+                        print_right(228, 6, bn::format<16>("{} learned", count), texts, text_color::grey);
+
+                        for(int row = 0; row < rows_per_page && first + row < count; ++row)
+                        {
+                            int id = ids[first + row];
+                            int level = hero.skill_level[id];
+                            int y = 28 + row * 26;
+                            print(16, y, skill(id).name, texts);
+                            print_right(224, y, bn::format<8>("Lv {}", level), texts, text_color::yellow);
+
+                            if(level < max_skill_level)
+                            {
+                                _layer.draw_bar(3, (y + 17) / 8, 24, hero.skill_xp[id], skill_xp_needed(level),
+                                                bar_kind::exp);
+                            }
+                        }
+
+                        if(first > 0)
+                        {
+                            print(220, 14, "^", texts, text_color::grey);
+                        }
+
+                        if(first + rows_per_page < count)
+                        {
+                            print(220, 146, "v", texts, text_color::grey);
+                        }
+                    }
+
+                    _layer.commit();
+                    bn::core::update();
+                }
+
+                if(bn::keypad::a_pressed() || bn::keypad::b_pressed() || bn::keypad::start_pressed())
+                {
+                    break;
+                }
+
+                if(bn::keypad::down_pressed() && first + rows_per_page < count)
+                {
+                    ++first;
+                    redraw = true;
+                }
+                else if(bn::keypad::up_pressed() && first > 0)
+                {
+                    --first;
+                    redraw = true;
+                }
+
                 _idle_update();
                 bn::core::update();
             }

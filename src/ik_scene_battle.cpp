@@ -1832,7 +1832,14 @@ namespace
         {
             for(const skill_level_up& up : _level_ups)
             {
-                _message(bn::format<48>("{} is now Lv {}!", skill(up.skill).name, up.level), 70);
+                if(up.level == 1)
+                {
+                    _message(bn::format<48>("New skill: {}!", skill(up.skill).name), 70);
+                }
+                else
+                {
+                    _message(bn::format<48>("{} is now Lv {}!", skill(up.skill).name, up.level), 70);
+                }
             }
 
             if(! _level_ups.empty())

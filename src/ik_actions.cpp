@@ -70,6 +70,41 @@ int skill_level(const hero_stats& hero, int skill)
     return hero.skill_level[skill];
 }
 
+int sorted_skills(const hero_stats& hero, int* output)
+{
+    int count = 0;
+
+    for(int index = 0; index < skills_count; ++index)
+    {
+        if(skill_discovered(hero, index))
+        {
+            // Insertion sort: higher level first, then more progress, then skill order.
+            int position = count;
+
+            while(position > 0)
+            {
+                int other = output[position - 1];
+                bool before = hero.skill_level[index] > hero.skill_level[other] ||
+                        (hero.skill_level[index] == hero.skill_level[other] &&
+                         hero.skill_xp[index] > hero.skill_xp[other]);
+
+                if(! before)
+                {
+                    break;
+                }
+
+                output[position] = other;
+                --position;
+            }
+
+            output[position] = index;
+            ++count;
+        }
+    }
+
+    return count;
+}
+
 int skill_xp_needed(int level)
 {
     return 8 + level * 6;
@@ -82,7 +117,7 @@ int max_hp_for(const hero_stats& hero)
 
     for(int index = 0; index < skills_count; ++index)
     {
-        result += (hero.skill_level[index] - 1) * 3;
+        result += hero.skill_level[index] * 3;
     }
 
     return result;
@@ -162,8 +197,8 @@ int action_reduction(const hero_stats& hero, int id)
 
     if(def.effect == action_effect::defend && id != act_dodge)
     {
-        // Defense: +5% per level above 1, up to 60%.
-        result = bn::min(60, result + (skill_level(hero, skill_defense) - 1) * 5);
+        // Defense: +5% per level, up to 60%.
+        result = bn::min(60, result + skill_level(hero, skill_defense) * 5);
     }
 
     return result;

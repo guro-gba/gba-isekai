@@ -100,6 +100,15 @@ struct action_def
 
 [[nodiscard]] int skill_level(const hero_stats& hero, int skill);
 
+// Skills start at level 0, hidden from the player until they reach level 1.
+[[nodiscard]] inline bool skill_discovered(const hero_stats& hero, int skill)
+{
+    return hero.skill_level[skill] > 0;
+}
+
+// Discovered skills sorted from highest to lowest level. Returns how many were written.
+int sorted_skills(const hero_stats& hero, int* output);
+
 // Experience needed to go from level to level + 1.
 [[nodiscard]] int skill_xp_needed(int level);
 

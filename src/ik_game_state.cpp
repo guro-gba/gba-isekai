@@ -20,7 +20,7 @@ void new_game(game_state& state)
 
     for(int index = 0; index < max_skills; ++index)
     {
-        hero.skill_level[index] = 1;
+        hero.skill_level[index] = 0;     // Skills are hidden until they reach level 1.
         hero.skill_xp[index] = 0;
     }
 

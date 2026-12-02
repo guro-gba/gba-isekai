@@ -23,21 +23,22 @@ namespace ik
 namespace
 {
     // Power is raw damage before Block reductions. Kaito starts with 30 HP and a 6 damage Punch.
+    // Most fights are one on one, so enemies are tough: a Blue Slime takes about 4 punches.
     constexpr enemy_def enemies[] = {
-        { "Blue Slime", &bn::sprite_items::btl_slime_blue, &bn::sprite_items::sym_slime_blue, 10, 3,
-          { { "Tackle", 8, 3, 0, 3 }, { "Wobble", 4, 0, 0, 2 }, {} }, 2, 40, false },
-        { "Ember Slime", &bn::sprite_items::btl_slime_red, &bn::sprite_items::sym_slime_red, 14, 5,
-          { { "Tackle", 8, 3, 0, 2 }, { "Ember Spit", 6, 4, 0, 2 }, {} }, 2, 35, false },
-        { "Myconid", &bn::sprite_items::btl_myconid, &bn::sprite_items::sym_myconid, 20, 8,
-          { { "Headbutt", 10, 6, 0, 2 }, { "Spore Puff", 5, 3, 0, 2 }, {} }, 2, 30, false },
-        { "Goblin", &bn::sprite_items::btl_goblin, &bn::sprite_items::sym_goblin, 22, 12,
-          { { "Stab", 5, 3, 0, 3 }, { "Lunge", 10, 7, 0, 2 }, { "Guard", 5, 0, 40, 1 } }, 3, 20, false },
-        { "Skeleton", &bn::sprite_items::btl_skeleton, &bn::sprite_items::sym_skeleton, 28, 15,
-          { { "Bone Club", 9, 7, 0, 3 }, { "Guard", 5, 0, 40, 1 }, {} }, 2, 20, false },
-        { "Will-o-Skull", &bn::sprite_items::btl_wisp, &bn::sprite_items::sym_wisp, 18, 14,
-          { { "Ghost Flame", 7, 5, 0, 3 }, { "Flicker", 3, 0, 0, 1 }, {} }, 2, 25, false },
-        { "Stone Golem", &bn::sprite_items::btl_golem, &bn::sprite_items::sym_golem, 120, 200,
-          { { "Slam", 10, 10, 0, 3 }, { "Harden", 5, 0, 50, 2 }, { "Earthshaker", 10, 15, 0, 1 } }, 3, 15,
+        { "Blue Slime", &bn::sprite_items::btl_slime_blue, &bn::sprite_items::sym_slime_blue, 24, 4,
+          { { "Tackle", 8, 5, 0, 3 }, { "Wobble", 4, 0, 0, 2 }, {} }, 2, 35, false },
+        { "Ember Slime", &bn::sprite_items::btl_slime_red, &bn::sprite_items::sym_slime_red, 30, 6,
+          { { "Tackle", 8, 5, 0, 2 }, { "Ember Spit", 6, 6, 0, 2 }, {} }, 2, 30, false },
+        { "Myconid", &bn::sprite_items::btl_myconid, &bn::sprite_items::sym_myconid, 40, 9,
+          { { "Headbutt", 10, 9, 0, 2 }, { "Spore Puff", 5, 4, 0, 2 }, {} }, 2, 25, false },
+        { "Goblin", &bn::sprite_items::btl_goblin, &bn::sprite_items::sym_goblin, 44, 14,
+          { { "Stab", 5, 5, 0, 3 }, { "Lunge", 10, 10, 0, 2 }, { "Guard", 5, 0, 40, 1 } }, 3, 15, false },
+        { "Skeleton", &bn::sprite_items::btl_skeleton, &bn::sprite_items::sym_skeleton, 56, 18,
+          { { "Bone Club", 9, 11, 0, 3 }, { "Guard", 5, 0, 40, 1 }, {} }, 2, 15, false },
+        { "Will-o-Skull", &bn::sprite_items::btl_wisp, &bn::sprite_items::sym_wisp, 36, 16,
+          { { "Ghost Flame", 7, 8, 0, 3 }, { "Flicker", 3, 0, 0, 1 }, {} }, 2, 20, false },
+        { "Stone Golem", &bn::sprite_items::btl_golem, &bn::sprite_items::sym_golem, 220, 200,
+          { { "Slam", 10, 15, 0, 3 }, { "Harden", 5, 0, 50, 2 }, { "Earthshaker", 10, 22, 0, 1 } }, 3, 15,
           true },
     };
 
@@ -51,69 +52,58 @@ const enemy_def& enemy(int id)
     return enemies[id];
 }
 
+// Mostly single enemies (7 in 10 fights), with the occasional pair.
 formation formation_for_symbol(int symbol, int r)
 {
+    int roll = r % 10;
+
     switch(symbol)
     {
 
     case 0:
-        switch(r % 6)
+        if(roll < 8)
         {
-        case 0:
-        case 1:
             return { { blue_slime, -1, -1 } };
-        case 2:
-        case 3:
-            return { { blue_slime, blue_slime, -1 } };
-        case 4:
-            return { { blue_slime, blue_slime, blue_slime } };
-        default:
-            return { { blue_slime, ember_slime, -1 } };
         }
+
+        return roll == 8 ? formation{ { blue_slime, blue_slime, -1 } } : formation{ { blue_slime, ember_slime, -1 } };
 
     case 1:
-        switch(r % 3)
+        if(roll < 7)
         {
-        case 0:
             return { { ember_slime, -1, -1 } };
-        case 1:
-            return { { ember_slime, blue_slime, -1 } };
-        default:
-            return { { blue_slime, ember_slime, blue_slime } };
         }
+
+        return { { ember_slime, blue_slime, -1 } };
 
     case 2:
-        switch(r % 3)
+        if(roll < 7)
         {
-        case 0:
             return { { myconid, -1, -1 } };
-        case 1:
-            return { { myconid, ember_slime, -1 } };
-        default:
-            return { { blue_slime, myconid, blue_slime } };
         }
+
+        return { { myconid, blue_slime, -1 } };
 
     case 3:
-        switch(r % 3)
+        if(roll < 7)
         {
-        case 0:
             return { { goblin, -1, -1 } };
-        case 1:
-            return { { goblin, goblin, -1 } };
-        default:
-            return { { myconid, goblin, -1 } };
         }
 
+        return roll < 9 ? formation{ { goblin, goblin, -1 } } : formation{ { myconid, goblin, -1 } };
+
     case 4:
-        switch(r % 3)
+        if(roll < 5)
         {
-        case 0:
             return { { skeleton, -1, -1 } };
-        case 1:
-            return { { wisp, skeleton, -1 } };
-        default:
-            return { { wisp, skeleton, wisp } };
         }
+
+        if(roll < 8)
+        {
+            return { { wisp, -1, -1 } };
+        }
+
+        return { { wisp, skeleton, -1 } };
 
     default:
         return { { golem, -1, -1 } };

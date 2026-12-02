@@ -21,7 +21,7 @@ ruins.
 - **Villagers**: the elder, a curious girl, a priestess who heals you, a merchant who sells potions, and
   a catgirl with tips.
 - **Symbol encounters**: monsters wander around the map and chase you when you get close. Touching one starts a
-  battle. Defeated monsters stay gone until you load the game again. Fleeing gives you a moment of invulnerability.
+  battle, usually against a single (tough) enemy. Defeated monsters stay gone until you load the game again. Fleeing gives you a moment of invulnerability.
 - **Action Bar combat** (turn based, shown in a Golden Sun style view over Kaito's shoulder):
   - Every action has a **Speed** from 1 to 10. Each Action Bar has 10 segments of 0.1 seconds, and an action takes
     as many segments as its Speed. Its effect lands on its final segment.
@@ -36,7 +36,9 @@ ruins.
   - Kaito dashes in to punch, kicks, guards, sidesteps, drinks potions and runs. Enemies leap at him, and the camera
     follows the action.
 - **Skills instead of levels.** Kaito starts with only Punch (10), Block (5) and Run (8). Using actions trains
-  Skills. Skills unlock new actions, make existing ones stronger at milestones, and raise max HP:
+  Skills. Every skill starts at level 0 and stays hidden until it reaches level 1 ("New skill!"). Skills unlock new
+  actions, make existing ones stronger at milestones, and raise max HP. The pause menu's Skills screen lists the
+  discovered skills from highest to lowest level:
 
 | Skill | Actions | Milestones |
 | --- | --- | --- |
