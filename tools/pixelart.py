@@ -542,115 +542,105 @@ SCARF = (224, 56, 72)
 BLADE = (224, 232, 248)
 HILT = (248, 200, 88)
 
-HERO_POSES = ['idle0', 'idle1', 'run0', 'run1', 'windup', 'slash', 'cast', 'hurt', 'victory']
+HERO_POSES = ['idle0', 'idle1', 'run0', 'run1', 'windup', 'punch', 'kick', 'block', 'hurt', 'victory', 'item',
+              'dodge']
 
 
-def _sword(d, hand, angle_deg, length=22):
-    a = math.radians(angle_deg)
-    tip = (hand[0] + math.cos(a) * length, hand[1] - math.sin(a) * length)
-    guard_a = (hand[0] + math.cos(a + math.pi / 2) * 3 + math.cos(a) * 2,
-               hand[1] - math.sin(a + math.pi / 2) * 3 - math.sin(a) * 2)
-    guard_b = (hand[0] - math.cos(a + math.pi / 2) * 3 + math.cos(a) * 2,
-               hand[1] + math.sin(a + math.pi / 2) * 3 - math.sin(a) * 2)
-    base = (hand[0] + math.cos(a) * 3, hand[1] - math.sin(a) * 3)
-    d.limb(base, tip, 3, BLADE, light_k=0.6)
-    d.limb(guard_a, guard_b, 2, HILT, shadow=False)
+def _fist(d, p):
+    d.ellipse((p[0] - 3, p[1] - 3, p[0] + 2, p[1] + 2), SKIN)
 
 
 def hero_pose(pose):
-    """64x64 frame, feet around y=60, body leaning toward the upper right."""
+    """64x64 frame of unarmed Kaito seen from behind, feet around y=60, facing the enemies at the upper right."""
     d = Doll(64, 64)
-    lean = {'run0': 4, 'run1': 4, 'windup': -2, 'slash': 5, 'hurt': -4}.get(pose, 0)
+    lean = {'run0': 4, 'run1': 4, 'windup': -2, 'punch': 6, 'kick': -3, 'hurt': -4, 'dodge': -6}.get(pose, 0)
     breathe = 1 if pose == 'idle1' else 0
-    cx = 30
+    cx = 30 + (-8 if pose == 'dodge' else 0)
     hip_y = 42
     shoulder = (cx + lean, 27 + breathe)
     head_c = (cx + lean + 1, 17 + breathe)
+    far_shoulder = (shoulder[0] - 8, shoulder[1] + 2)
+    near_shoulder = (shoulder[0] + 8, shoulder[1] + 2)
 
     # Legs.
-    if pose in ('run0', 'slash'):
+    if pose in ('run0', 'punch'):
         legs = [((cx - 3, hip_y), (cx - 9, 58)), ((cx + 4, hip_y), (cx + 12, 54))]
     elif pose == 'run1':
         legs = [((cx - 3, hip_y), (cx + 2, 59)), ((cx + 4, hip_y), (cx - 4, 55))]
-    elif pose == 'hurt':
-        legs = [((cx - 3, hip_y), (cx - 8, 59)), ((cx + 4, hip_y), (cx + 6, 59))]
+    elif pose == 'kick':
+        legs = [((cx - 3, hip_y), (cx - 6, 59)), ((cx + 4, hip_y), (cx + 22, 34))]
+    elif pose in ('hurt', 'dodge'):
+        legs = [((cx - 3, hip_y), (cx - 10, 59)), ((cx + 4, hip_y), (cx + 7, 59))]
+    elif pose == 'block':
+        legs = [((cx - 4, hip_y), (cx - 9, 59)), ((cx + 4, hip_y), (cx + 9, 59))]
     else:
         legs = [((cx - 4, hip_y), (cx - 7, 59)), ((cx + 4, hip_y), (cx + 8, 59))]
-
-    # Far (left) arm / sword drawn first when the sword points forward-away.
-    sword_front = pose in ('idle0', 'idle1', 'hurt', 'run0', 'run1')
 
     for (a, b) in legs:
         d.limb(a, b, 6, PANTS)
     for (a, b) in legs:
         d.ellipse((b[0] - 4, b[1] - 2, b[0] + 3, b[1] + 3), SHOES)
 
-    if pose == 'cast':
-        # Left arm stretched toward the enemies, glowing palm.
-        d.limb((shoulder[0] - 6, shoulder[1] + 2), (shoulder[0] + 6, shoulder[1] - 12), 5, JACKET)
-        d.ellipse((shoulder[0] + 3, shoulder[1] - 16, shoulder[0] + 9, shoulder[1] - 10), SKIN)
+    # Far (left) arm: drawn before the body when it reaches forward / away from the camera.
+    far_hand = {
+        'idle0': (cx + lean + 2, 25), 'idle1': (cx + lean + 2, 26), 'windup': (cx + lean + 2, 24),
+        'punch': (cx + lean - 2, 30), 'kick': (cx + lean - 12, 26), 'block': (cx + lean + 4, 16),
+        'run0': (cx + lean - 6, 38), 'run1': (cx + lean + 2, 30), 'hurt': (cx + lean - 13, 30),
+        'victory': (cx + lean - 10, 38), 'item': (cx + lean - 10, 38), 'dodge': (cx + lean - 14, 30),
+    }[pose]
+    far_in_front = pose in ('idle0', 'idle1', 'windup', 'block', 'run1')
+    if far_in_front:
+        d.limb(far_shoulder, far_hand, 5, JACKET)
+        _fist(d, far_hand)
 
-    if pose == 'slash':
-        # Sword swept forward-left in front of the body (far side).
-        hand = (cx + lean + 10, 26)
-        _sword(d, hand, 150, 24)
-        d.limb((shoulder[0] + 7, shoulder[1] + 2), hand, 5, JACKET)
-        d.ellipse((hand[0] - 3, hand[1] - 3, hand[0] + 2, hand[1] + 2), SKIN)
+    # Punching arm reaches far forward (away from the camera), so it is drawn behind the torso.
+    if pose == 'punch':
+        hand = (cx + lean + 16, 12)
+        d.limb(near_shoulder, hand, 5, JACKET)
+        _fist(d, hand)
 
-    # Torso (jacket) and back of the coat.
+    # Torso and scarf.
     d.poly([(shoulder[0] - 10, shoulder[1]), (shoulder[0] + 10, shoulder[1]),
             (cx + 9 + lean // 2, hip_y + 4), (cx - 9 + lean // 2, hip_y + 4)], JACKET)
-    # Scarf: knot at the neck and tails flowing back-left.
-    flow = 2 if pose in ('idle1', 'run1') else 0
+    flow = 2 if pose in ('idle1', 'run1', 'punch', 'dodge') else 0
     d.poly([(shoulder[0] - 6, shoulder[1] - 2), (shoulder[0] + 6, shoulder[1] - 2),
             (shoulder[0] + 4, shoulder[1] + 3), (shoulder[0] - 6, shoulder[1] + 3)], SCARF)
     d.poly([(shoulder[0] - 4, shoulder[1] + 1), (shoulder[0] - 1, shoulder[1] + 2),
             (shoulder[0] - 10 - flow, shoulder[1] + 16), (shoulder[0] - 15 - flow, shoulder[1] + 14)], SCARF)
 
-    # Head: back of the head is mostly hair, a sliver of cheek/ear on the right.
+    if not far_in_front:
+        d.limb(far_shoulder, far_hand, 5, JACKET)
+        _fist(d, far_hand)
+
+    # Head.
     d.ellipse((head_c[0] - 2, head_c[1] - 3, head_c[0] + 9, head_c[1] + 8), SKIN)
     d.ellipse((head_c[0] - 10, head_c[1] - 10, head_c[0] + 8, head_c[1] + 8), HAIR, light_k=0.0)
-    # Spiky hair tufts.
     for (ox, oy, tx, ty) in ((-9, -2, -14, -6), (-6, -8, -9, -15), (1, -10, 2, -16), (6, -6, 11, -10),
                              (-8, 4, -12, 8)):
         d.poly([(head_c[0] + ox - 2, head_c[1] + oy), (head_c[0] + ox + 3, head_c[1] + oy + 1),
                 (head_c[0] + tx, head_c[1] + ty)], HAIR, light_k=0.0)
 
-    # Near (right) arm and sword.
-    if pose in ('idle0', 'idle1', 'hurt'):
-        hand = (cx + lean + 13, 41 + breathe)
-        d.limb((shoulder[0] + 8, shoulder[1] + 2), hand, 5, JACKET)
-        _sword(d, hand, 60 if pose != 'hurt' else 100, 20)
-        d.ellipse((hand[0] - 3, hand[1] - 3, hand[0] + 2, hand[1] + 2), SKIN)
-    elif pose in ('run0', 'run1'):
-        hand = (cx + lean + 14, 38)
-        d.limb((shoulder[0] + 8, shoulder[1] + 2), hand, 5, JACKET)
-        _sword(d, hand, 200, 20)
-        d.ellipse((hand[0] - 3, hand[1] - 3, hand[0] + 2, hand[1] + 2), SKIN)
-    elif pose == 'windup':
-        hand = (cx + lean + 9, 8)
-        d.limb((shoulder[0] + 8, shoulder[1]), hand, 5, JACKET)
-        _sword(d, hand, 160, 22)
-        d.ellipse((hand[0] - 3, hand[1] - 3, hand[0] + 2, hand[1] + 2), SKIN)
-    elif pose == 'cast':
-        hand = (cx + lean + 12, 44)
-        d.limb((shoulder[0] + 8, shoulder[1] + 2), hand, 5, JACKET)
-        _sword(d, hand, -30, 18)
-        d.ellipse((hand[0] - 3, hand[1] - 3, hand[0] + 2, hand[1] + 2), SKIN)
-    elif pose == 'victory':
-        hand = (cx + lean + 12, 6)
-        d.limb((shoulder[0] + 8, shoulder[1]), hand, 5, JACKET)
-        _sword(d, hand, 85, 24)
-        d.ellipse((hand[0] - 3, hand[1] - 3, hand[0] + 2, hand[1] + 2), SKIN)
+    # Near (right) arm, closest to the camera.
+    near_hand = {
+        'idle0': (cx + lean + 14, 28), 'idle1': (cx + lean + 14, 29), 'windup': (cx + lean + 14, 40),
+        'kick': (cx + lean + 16, 26), 'block': (cx + lean + 12, 18), 'run0': (cx + lean + 14, 30),
+        'run1': (cx + lean + 14, 38), 'hurt': (cx + lean + 16, 22), 'victory': (cx + lean + 12, 4),
+        'item': (cx + lean + 6, 14), 'dodge': (cx + lean + 12, 36),
+    }.get(pose)
+    if near_hand:
+        d.limb(near_shoulder, near_hand, 5, JACKET)
+        _fist(d, near_hand)
+    if pose == 'item':
+        # A small potion bottle in hand.
+        d.rect((near_hand[0] - 1, near_hand[1] - 9, near_hand[0] + 2, near_hand[1] - 3), (255, 112, 144))
+        d.rect((near_hand[0], near_hand[1] - 11, near_hand[0] + 1, near_hand[1] - 10), (176, 128, 96))
 
     img = d.render()
-    if pose == 'cast':
+    if pose == 'block':
+        # Guard sparkle on the crossed forearms.
         px = img.load()
-        for (x, y) in ((shoulder[0] + 6, shoulder[1] - 18), (shoulder[0] + 10, shoulder[1] - 14),
-                       (shoulder[0] + 3, shoulder[1] - 13)):
-            for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
-                if 0 <= x + dx < 64 and 0 <= y + dy < 64:
-                    px[x + dx, y + dy] = to15((255, 240, 160) if (dx or dy) else (255, 255, 255)) + (255,)
+        for (x, y) in ((cx + lean + 8, 14), (cx + lean + 10, 12)):
+            px[x, y] = to15((255, 255, 255)) + (255,)
     return img
 
 

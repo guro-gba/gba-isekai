@@ -509,6 +509,9 @@ UI_COLORS = [
     (255, 200, 96),     # 10 EXP / gold accent
     (248, 112, 160),    # 11 pink accent
     (48, 40, 96),       # 12 window fill gradient
+    (248, 88, 96),      # 13 offense red
+    (168, 40, 72),      # 14 offense red shade
+    (184, 120, 248),    # 15 magic purple
 ]
 
 # Tile ids (8x8): see ik_ui.h
@@ -591,6 +594,53 @@ def build_ui():
         for y in range(1, 7):
             t[y][edge] = 4
         tiles.append(t)
+
+    # Action Bar (2 tiles tall). Empty segment: 4 tiles (top left, top right, bottom left, bottom right).
+    def seg_tile(top, left):
+        t = blank()
+        for y in range(8):
+            for x in range(8):
+                t[y][x] = 9
+        if top:
+            t[0] = [4] * 8
+        else:
+            t[7] = [4] * 8
+        if left:
+            for y in range(8):
+                t[y][0] = 3 if 0 < y < 7 or (not top and y == 0) or (top and y == 7) else t[y][0]
+        return t
+
+    tiles.append(seg_tile(True, True))
+    tiles.append(seg_tile(True, False))
+    tiles.append(seg_tile(False, True))
+    tiles.append(seg_tile(False, False))
+
+    # Action blocks per category (offense, defense, items, magic): top left, top mid, top right, bottom left,
+    # bottom mid, bottom right.
+    for main, shade_index in ((13, 14), (7, 8), (5, 6), (15, 11)):
+        for top in (True, False):
+            for part in ('l', 'm', 'r'):
+                t = blank()
+                for y in range(8):
+                    for x in range(8):
+                        row = y if top else y + 8
+                        c = main
+                        if row >= 11:
+                            c = shade_index
+                        if row == 1:
+                            c = 2
+                        if row == 0 or row == 15:
+                            c = 4
+                        if part == 'l' and x == 0:
+                            c = 4
+                        elif part == 'l' and x == 1 and 0 < row < 15:
+                            c = 2
+                        if part == 'r' and x == 7:
+                            c = 4
+                        elif part == 'r' and x == 6 and 0 < row < 15:
+                            c = shade_index
+                        t[y][x] = c
+                tiles.append(t)
 
     img = Image.new('P', (8, 8 * len(tiles)), 0)
     p = img.load()

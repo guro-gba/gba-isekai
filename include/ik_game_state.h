@@ -24,24 +24,35 @@ enum class direction : uint8_t
 };
 
 constexpr int max_world_enemies = 16;
-constexpr int max_level = 20;
+constexpr int max_skills = 8;
+constexpr int max_skill_level = 10;
 
+// Equipment ids (0 = nothing equipped).
+namespace weapon
+{
+    constexpr uint8_t none = 0;
+}
+
+namespace armor
+{
+    constexpr uint8_t school_uniform = 0;
+}
+
+// Kaito's persistent stats. There are no character levels: he grows by training Skills (see ik_actions.h).
 struct hero_stats
 {
-    int16_t level;
     int16_t hp;
     int16_t max_hp;
     int16_t mp;
     int16_t max_mp;
-    int16_t atk;
-    int16_t def;
-    int16_t mag;
-    int16_t spd;
     int16_t potions;
     int16_t ethers;
-    int16_t padding;
-    int32_t exp;
     int32_t gold;
+    uint8_t weapon;
+    uint8_t armor;
+    uint8_t padding[2];
+    uint8_t skill_level[max_skills];
+    uint16_t skill_xp[max_skills];      // Progress toward the next level.
 };
 
 namespace flag
@@ -81,22 +92,6 @@ session& current_session();
 
 void new_game(game_state& state);
 void respawn_enemies(game_state& state);
-
-[[nodiscard]] int exp_for_next_level(int level);
-
-struct level_up_result
-{
-    int levels = 0;
-    int hp = 0;
-    int mp = 0;
-    int atk = 0;
-    int def = 0;
-    int mag = 0;
-    int spd = 0;
-};
-
-// Adds experience, applying level ups. Returns the stat gains.
-level_up_result add_exp(hero_stats& hero, int exp);
 
 }
 

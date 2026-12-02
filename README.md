@@ -13,26 +13,39 @@ ruins.
 - **Title screen** with New Game / Continue. Continue is only enabled when a valid save exists.
 - **Save / load system.** The game is saved to cartridge SRAM with a magic string, a version number and a checksum,
   so corrupted or empty saves are detected. You can save at the goddess crystal in the village (which also heals
-  you) or from the pause menu. Loading restores your position, stats, items, gold, play time and story flags.
+  you) or from the pause menu. Loading restores your position, skills, equipment, items, gold, play time and story flags.
 - **Visual novel style intro** with character portraits, typewriter text and name tags.
 - **Overworld** with 4 direction, 3 frame walking animation, collision, a camera that follows the hero, area name
   banners (Haruna Village, Sunny Meadow, Whisperwood) and running (hold B). Tree canopies are on their own layer, so
   characters walk behind them.
-- **Villagers**: the elder, a curious girl, a priestess who heals you, a merchant who sells potions and ethers, and
+- **Villagers**: the elder, a curious girl, a priestess who heals you, a merchant who sells potions, and
   a catgirl with tips.
 - **Symbol encounters**: monsters wander around the map and chase you when you get close. Touching one starts a
   battle. Defeated monsters stay gone until you load the game again. Fleeing gives you a moment of invulnerability.
-- **Turn based combat** against 1 to 3 enemies, in a Golden Sun style view: the camera looks over Kaito's shoulder
-  at the enemies standing across an arena.
-  - Kaito dashes in to slash his target and runs back, raises his hand to cast, flinches when hit and celebrates
-    when he wins. Enemies leap at him, and the camera swings toward whoever is acting.
-  - Attack, Skill, Item and Run commands, target selection, turn order based on speed.
-  - Skills: Fire Bolt and Heal from the start, Wind Slash (hits all) at level 3 and Starfall at level 5.
-  - Critical hits, dodges, floating damage numbers, hit effects, screen shake and enemies that squash when defeated.
-  - 7 enemies with their own specials: Blue Slime, Ember Slime (fire), Myconid (MP draining spores),
-    Goblin (double stab), Skeleton (charged bone crush), Will-o-Skull (ghost flame) and the Stone Golem boss.
-  - EXP, gold, level ups (up to level 20) and learning new skills.
-  - Game over screen, where you can load your last save or go back to the title.
+- **Action Bar combat** (turn based, shown in a Golden Sun style view over Kaito's shoulder):
+  - Every action has a **Speed** from 1 to 10. Each Action Bar has 10 segments of 0.1 seconds, and an action takes
+    as many segments as its Speed. Its effect lands on its final segment.
+  - While planning, time is paused. Pick actions from **Offense**, **Defense**, **Items** and **Magic**. Each one
+    goes into the leftmost free space. Select an action on the bar to move it (gaps are allowed, so you can time a
+    Block) or remove it. Press **Go!** to play the turn in real time. When nothing else fits, the cursor jumps to
+    Go! by itself.
+  - Enemies fill their own hidden Action Bars, and everything happens at the same time. Their action names pop up
+    under them as they start.
+  - **Defense chaining:** a defensive action only protects on its final segment. If the same action follows
+    straight after, protection stays up for the whole chain, and this carries over into the next turn.
+  - Kaito dashes in to punch, kicks, guards, sidesteps, drinks potions and runs. Enemies leap at him, and the camera
+    follows the action.
+- **Skills instead of levels.** Kaito starts with only Punch (10), Block (5) and Run (8). Using actions trains
+  Skills. Skills unlock new actions, make existing ones stronger at milestones, and raise max HP:
+
+| Skill | Actions | Milestones |
+| --- | --- | --- |
+| Unarmed Combat | Punch, Jab (Lv 2), Kick (Lv 4, also trains Athletics) | +20% unarmed damage at Lv 3, 5, 7 and 9 |
+| Defense | Block, Brace (Lv 3) | Block / Brace +5% damage reduction per level (max 60%) |
+| Athletics | Run, Dodge (Lv 2, also trains Defense) | Run takes 6 segments from Lv 4 |
+
+- **Equipment.** Weapon and body slots. Unarmed actions such as Punch can't be used while holding a weapon.
+- **Game over** screen, where you can load your last save or go back to the title.
 - **Pause menu** (Start): status screen, items, save and return to title.
 
 ## Controls
@@ -43,6 +56,9 @@ ruins.
 | A | Talk, examine, confirm |
 | B | Run (hold) / cancel |
 | Start | Pause menu |
+
+In battle: Left / Right picks a category (or Go!), A opens it. Up selects actions on the bar (A: Move / Remove).
+B removes the last action, and Select repeats last turn's plan.
 
 ## Art
 
@@ -92,11 +108,12 @@ This produces `isekai-chronicle.gba`, which you can play on mGBA or on real hard
 | `src/ik_scene_title.cpp` | Title screen and New Game / Continue |
 | `src/ik_scene_intro.cpp` | Goddess intro |
 | `src/ik_scene_world.cpp` | Overworld: movement, NPCs, monsters, crystal, pause menu, shop |
-| `src/ik_scene_battle.cpp` | Turn based combat |
+| `src/ik_scene_battle.cpp` | Action Bar combat |
 | `src/ik_scene_game_over.cpp` | Game over |
 | `src/ik_save.cpp` | SRAM save / load with checksum |
-| `src/ik_game_state.cpp` | New game, experience and level ups |
-| `src/ik_battle_data.cpp` | Enemies, formations and skills |
+| `src/ik_game_state.cpp` | New game and enemy respawns |
+| `src/ik_actions.cpp` | Skills, actions, equipment requirements and training |
+| `src/ik_battle_data.cpp` | Enemies (with their action lists) and formations |
 | `src/ik_ui.cpp`, `include/ik_ui.h` | Translucent windows, gauges, text, menus and dialogs |
 | `tools/gen_assets.py` | Asset pipeline and world map layout |
 | `tools/pixelart.py` | Original pixel art drawn by code |

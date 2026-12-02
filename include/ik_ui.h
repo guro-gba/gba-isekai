@@ -61,6 +61,12 @@ public:
 
     void draw_bar(int x, int y, int tiles, int value, int max_value, bar_kind kind);
 
+    // Sets a raw UI tile (see build_ui() in tools/gen_assets.py for the tile ids).
+    void set_tile(int x, int y, int tile)
+    {
+        _set(x, y, tile);
+    }
+
     // Uploads the changes to VRAM.
     void commit();
 

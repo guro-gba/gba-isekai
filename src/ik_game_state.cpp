@@ -1,5 +1,6 @@
 #include "ik_game_state.h"
 
+#include "ik_actions.h"
 #include "ik_map_data.h"
 
 namespace ik
@@ -16,18 +17,21 @@ void new_game(game_state& state)
     state = game_state{};
 
     hero_stats& hero = state.hero;
-    hero.level = 1;
-    hero.max_hp = 42;
+
+    for(int index = 0; index < max_skills; ++index)
+    {
+        hero.skill_level[index] = 1;
+        hero.skill_xp[index] = 0;
+    }
+
+    hero.weapon = weapon::none;
+    hero.armor = armor::school_uniform;
+    hero.max_hp = max_hp_for(hero);
     hero.hp = hero.max_hp;
-    hero.max_mp = 12;
-    hero.mp = hero.max_mp;
-    hero.atk = 10;
-    hero.def = 5;
-    hero.mag = 8;
-    hero.spd = 8;
-    hero.potions = 3;
-    hero.ethers = 1;
-    hero.exp = 0;
+    hero.max_mp = 0;
+    hero.mp = 0;
+    hero.potions = 0;
+    hero.ethers = 0;
     hero.gold = 20;
 
     state.x = map_data::start_x * 16 + 8;
@@ -51,53 +55,6 @@ void respawn_enemies(game_state& state)
             state.enemy_alive[index] = false;
         }
     }
-}
-
-int exp_for_next_level(int level)
-{
-    // Total experience needed to reach level + 1.
-    return 8 * level * level + 12 * level;
-}
-
-level_up_result add_exp(hero_stats& hero, int exp)
-{
-    level_up_result result;
-    hero.exp += exp;
-
-    while(hero.level < max_level && hero.exp >= exp_for_next_level(hero.level))
-    {
-        ++hero.level;
-        ++result.levels;
-
-        int hp = 7 + (hero.level % 3);
-        int mp = 2 + (hero.level % 2);
-        int atk = 2 + (hero.level % 4 == 0);
-        int def = 1 + (hero.level % 2);
-        int mag = 2 + (hero.level % 3 == 0);
-        int spd = 1;
-
-        hero.max_hp += hp;
-        hero.max_mp += mp;
-        hero.atk += atk;
-        hero.def += def;
-        hero.mag += mag;
-        hero.spd += spd;
-        result.hp += hp;
-        result.mp += mp;
-        result.atk += atk;
-        result.def += def;
-        result.mag += mag;
-        result.spd += spd;
-    }
-
-    if(result.levels)
-    {
-        // Level ups fully restore the hero, a classic JRPG mercy.
-        hero.hp = hero.max_hp;
-        hero.mp = hero.max_mp;
-    }
-
-    return result;
 }
 
 }

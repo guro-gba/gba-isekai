@@ -20,6 +20,7 @@
 #include "bn_sprite_items_portrait_hero.h"
 #include "bn_sprite_items_shadow.h"
 
+#include "ik_actions.h"
 #include "ik_battle_data.h"
 #include "ik_map_data.h"
 #include "ik_save.h"
@@ -741,7 +742,7 @@ namespace
 
         void _shop(bn::string_view name)
         {
-            bn::string_view hello[] = { "Welcome, welcome! Potions and\nethers, fresh from the alchemist!" };
+            bn::string_view hello[] = { "Welcome, welcome! Potions, fresh\nfrom the alchemist!" };
             _dialog(hello, 1, name);
 
             while(true)
@@ -758,6 +759,7 @@ namespace
                 spec.width = 13;
                 spec.items = items;
                 spec.count = 3;
+                spec.disabled_mask = _state.hero.max_mp > 0 ? 0 : 2;   // Ethers are useless without magic.
                 int choice = run_menu(_layer, spec, [this]{ _idle_update(); });
                 _layer.clear_rect(18, 0, 12, 4);
                 _layer.commit();
@@ -910,42 +912,36 @@ namespace
             _layer.draw_window(0, 0, 30, 20);
             _layer.commit();
 
-            bn::sprite_ptr portrait = bn::sprite_items::portrait_hero.create_sprite(sx(12 + 32), sy(12 + 32));
+            bn::sprite_ptr portrait = bn::sprite_items::portrait_hero.create_sprite(sx(12 + 32), sy(10 + 32));
             portrait.set_bg_priority(0);
 
             text_sprites texts;
-            print(84, 10, "Kaito", texts, text_color::pink);
-            print(140, 10, bn::format<16>("Lv {}", hero.level), texts, text_color::yellow);
-            print(84, 28, bn::format<24>("HP {}/{}", hero.hp, hero.max_hp), texts);
-            print(84, 46, bn::format<24>("MP {}/{}", hero.mp, hero.max_mp), texts);
-            _layer.draw_bar(23, 4, 5, hero.hp, hero.max_hp, bar_kind::hp);
-            _layer.draw_bar(23, 6, 5, hero.mp, hero.max_mp, bar_kind::mp);
-
-            print(16, 82, bn::format<16>("ATK {}", hero.atk), texts);
-            print(16, 98, bn::format<16>("DEF {}", hero.def), texts);
-            print(16, 114, bn::format<16>("MAG {}", hero.mag), texts);
-            print(16, 130, bn::format<16>("SPD {}", hero.spd), texts);
-
-            print(84, 82, bn::format<24>("EXP {}", hero.exp), texts);
-
-            if(hero.level < max_level)
-            {
-                print(84, 98, bn::format<24>("Next {}", exp_for_next_level(hero.level) - hero.exp), texts);
-            }
-
-            print(84, 114, bn::format<24>("Gold {}", hero.gold), texts, text_color::yellow);
+            print(84, 8, "Kaito", texts, text_color::pink);
+            print(84, 26, bn::format<24>("HP {}/{}", hero.hp, hero.max_hp), texts);
+            _layer.draw_bar(24, 4, 4, hero.hp, hero.max_hp, bar_kind::hp);
+            print(84, 44, bn::format<24>("Gold {}", hero.gold), texts, text_color::yellow);
             int seconds = int(_state.play_frames / 60);
-            print(84, 130, bn::format<24>("Time {}:{}{}", seconds / 3600, (seconds / 60 % 60) / 10,
-                                         seconds / 60 % 10), texts);
+            print_right(228, 44, bn::format<24>("{}:{}{}", seconds / 3600, (seconds / 60 % 60) / 10,
+                                               seconds / 60 % 10), texts, text_color::grey);
 
-            print(172, 82, "Skills", texts, text_color::pink);
+            print_small(12, 80, "WEAPON", texts, text_color::grey);
+            print_small(12, 90, hero.weapon == weapon::none ? "None (bare fists)" : "???", texts);
+            print_small(12, 104, "BODY", texts, text_color::grey);
+            print_small(12, 114, "School uniform", texts);
 
-            for(int index = 0, line = 0; index < skills_count; ++index)
+            print_small(124, 80, "SKILLS", texts, text_color::grey);
+
+            for(int index = 0; index < skills_count; ++index)
             {
-                if(skill(index).level <= hero.level)
+                int y = 88 + index * 20;
+                int level = skill_level(hero, index);
+                print_small(124, y, skill(index).name, texts);
+                print_small_right(228, y, bn::format<8>("Lv {}", level), texts, text_color::yellow);
+
+                if(level < max_skill_level)
                 {
-                    print(172, 98 + line * 14, skill(index).name, texts);
-                    ++line;
+                    _layer.draw_bar(17, (y + 15) / 8, 11, hero.skill_xp[index], skill_xp_needed(level),
+                                    bar_kind::exp);
                 }
             }
 
@@ -976,7 +972,7 @@ namespace
                 spec.width = 10;
                 spec.items = items;
                 spec.count = 2;
-                spec.disabled_mask = (hero.potions ? 0 : 1) | (hero.ethers ? 0 : 2);
+                spec.disabled_mask = (hero.potions ? 0 : 1) | (hero.ethers && hero.max_mp > 0 ? 0 : 2);
                 int choice = run_menu(_layer, spec, [this]{ _idle_update(); });
 
                 if(choice < 0)
@@ -993,7 +989,7 @@ namespace
                     }
 
                     --hero.potions;
-                    int healed = bn::min(40, hero.max_hp - hero.hp);
+                    int healed = bn::min(int(action(act_potion).power), hero.max_hp - hero.hp);
                     hero.hp += healed;
                     show_message(_layer, bn::format<40>("Kaito recovered {} HP!", healed));
                 }
@@ -1006,7 +1002,7 @@ namespace
                     }
 
                     --hero.ethers;
-                    int restored = bn::min(15, hero.max_mp - hero.mp);
+                    int restored = bn::min(int(action(act_ether).power), hero.max_mp - hero.mp);
                     hero.mp += restored;
                     show_message(_layer, bn::format<40>("Kaito recovered {} MP!", restored));
                 }

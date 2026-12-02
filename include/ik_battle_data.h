@@ -7,14 +7,17 @@
 namespace ik
 {
 
-enum class enemy_special : uint8_t
+// An action on an enemy's hidden Action Bar.
+struct enemy_action
 {
-    none,
-    fire,       // Magic attack that ignores half of the defense.
-    spores,     // Weak attack that also drains MP.
-    smash,      // Charged heavy attack (every third turn).
-    multi,      // Hits twice for a bit less damage.
+    bn::string_view name;
+    int8_t speed;           // Segments (1..10).
+    int8_t power;           // Damage (0 for non attacks).
+    int8_t reduction;       // Damage reduction percentage (defensive actions).
+    int8_t weight;          // How often the AI picks it.
 };
+
+constexpr int max_enemy_actions = 3;
 
 struct enemy_def
 {
@@ -22,13 +25,10 @@ struct enemy_def
     const bn::sprite_item* battle_sprite;
     const bn::sprite_item* world_sprite;
     int hp;
-    int atk;
-    int def;
-    int spd;
-    int exp;
     int gold;
-    enemy_special special;
-    bn::string_view special_name;
+    enemy_action actions[max_enemy_actions];
+    int8_t actions_count;
+    int8_t idle_chance;     // Percentage chance of leaving a short gap between actions.
     bool boss;
 };
 
@@ -57,21 +57,6 @@ struct formation
 
 // Sprite used to show a world symbol type on the map.
 [[nodiscard]] const bn::sprite_item& symbol_sprite(int symbol);
-
-struct skill_def
-{
-    bn::string_view name;
-    int mp;
-    int level;
-    bool all_targets;
-    bool heal;
-    bool magic;     // Uses MAG instead of ATK.
-    int power;      // Percentage.
-};
-
-constexpr int skills_count = 4;
-
-[[nodiscard]] const skill_def& skill(int index);
 
 }
 

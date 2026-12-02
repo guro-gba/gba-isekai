@@ -22,31 +22,26 @@ namespace ik
 
 namespace
 {
+    // Power is raw damage before Block reductions. Kaito starts with 30 HP and a 6 damage Punch.
     constexpr enemy_def enemies[] = {
-        { "Blue Slime", &bn::sprite_items::btl_slime_blue, &bn::sprite_items::sym_slime_blue,
-          10, 5, 1, 4, 4, 3, enemy_special::none, "", false },
-        { "Ember Slime", &bn::sprite_items::btl_slime_red, &bn::sprite_items::sym_slime_red,
-          16, 7, 2, 6, 7, 5, enemy_special::fire, "Ember Spit", false },
-        { "Myconid", &bn::sprite_items::btl_myconid, &bn::sprite_items::sym_myconid,
-          26, 10, 4, 3, 10, 8, enemy_special::spores, "Sleepy Spores", false },
-        { "Goblin", &bn::sprite_items::btl_goblin, &bn::sprite_items::sym_goblin,
-          32, 14, 5, 9, 14, 12, enemy_special::multi, "Double Stab", false },
-        { "Skeleton", &bn::sprite_items::btl_skeleton, &bn::sprite_items::sym_skeleton,
-          40, 16, 8, 6, 18, 15, enemy_special::smash, "Bone Crush", false },
-        { "Will-o-Skull", &bn::sprite_items::btl_wisp, &bn::sprite_items::sym_wisp,
-          30, 15, 4, 12, 20, 14, enemy_special::fire, "Ghost Flame", false },
-        { "Stone Golem", &bn::sprite_items::btl_golem, &bn::sprite_items::sym_golem,
-          180, 22, 11, 4, 150, 200, enemy_special::smash, "Earthshaker", true },
+        { "Blue Slime", &bn::sprite_items::btl_slime_blue, &bn::sprite_items::sym_slime_blue, 10, 3,
+          { { "Tackle", 8, 3, 0, 3 }, { "Wobble", 4, 0, 0, 2 }, {} }, 2, 40, false },
+        { "Ember Slime", &bn::sprite_items::btl_slime_red, &bn::sprite_items::sym_slime_red, 14, 5,
+          { { "Tackle", 8, 3, 0, 2 }, { "Ember Spit", 6, 4, 0, 2 }, {} }, 2, 35, false },
+        { "Myconid", &bn::sprite_items::btl_myconid, &bn::sprite_items::sym_myconid, 20, 8,
+          { { "Headbutt", 10, 6, 0, 2 }, { "Spore Puff", 5, 3, 0, 2 }, {} }, 2, 30, false },
+        { "Goblin", &bn::sprite_items::btl_goblin, &bn::sprite_items::sym_goblin, 22, 12,
+          { { "Stab", 5, 3, 0, 3 }, { "Lunge", 10, 7, 0, 2 }, { "Guard", 5, 0, 40, 1 } }, 3, 20, false },
+        { "Skeleton", &bn::sprite_items::btl_skeleton, &bn::sprite_items::sym_skeleton, 28, 15,
+          { { "Bone Club", 9, 7, 0, 3 }, { "Guard", 5, 0, 40, 1 }, {} }, 2, 20, false },
+        { "Will-o-Skull", &bn::sprite_items::btl_wisp, &bn::sprite_items::sym_wisp, 18, 14,
+          { { "Ghost Flame", 7, 5, 0, 3 }, { "Flicker", 3, 0, 0, 1 }, {} }, 2, 25, false },
+        { "Stone Golem", &bn::sprite_items::btl_golem, &bn::sprite_items::sym_golem, 120, 200,
+          { { "Slam", 10, 10, 0, 3 }, { "Harden", 5, 0, 50, 2 }, { "Earthshaker", 10, 15, 0, 1 } }, 3, 15,
+          true },
     };
 
     static_assert(sizeof(enemies) / sizeof(enemies[0]) == enemy_ids_count);
-
-    constexpr skill_def skills[skills_count] = {
-        { "Fire Bolt", 3, 1, false, false, true, 180 },
-        { "Heal", 4, 1, false, true, true, 250 },
-        { "Wind Slash", 5, 3, true, false, false, 90 },
-        { "Starfall", 10, 5, true, false, true, 200 },
-    };
 }
 
 const enemy_def& enemy(int id)
@@ -148,13 +143,6 @@ const bn::sprite_item& symbol_sprite(int symbol)
     default:
         return bn::sprite_items::sym_golem;
     }
-}
-
-const skill_def& skill(int index)
-{
-    BN_ASSERT(index >= 0 && index < skills_count, "Invalid skill: ", index);
-
-    return skills[index];
 }
 
 }

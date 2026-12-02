@@ -64,7 +64,7 @@ scene_type intro_scene(session& session)
         { true, "I'm sorry to tell you this...\nA runaway truck ended your life." },
         { false, "Truck-kun?! Seriously?!\nThat's such a cliche..." },
         { true, "As an apology, I will reincarnate\nyou in my world, with a gift." },
-        { true, "You will find that magic comes\neasily to you. Fire... and healing." },
+        { true, "My gift: in Elnora you will grow\nwith every skill you practice." },
         { true, "But beware. A stone golem has\nawoken in the northeast ruins." },
         { true, "Grow stronger, then defeat it.\nPray at my crystals to rest." },
         { false, "A real isekai adventure...\nAlright, leave it to me!" },
