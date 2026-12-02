@@ -8,8 +8,10 @@
 #include "bn_sprite_ptr.h"
 #include "bn_vector.h"
 
-#include "bn_regular_bg_items_world_map.h"
-#include "bn_regular_bg_items_world_overlay.h"
+#include "bn_regular_bg_items_outskirts_map.h"
+#include "bn_regular_bg_items_outskirts_overlay.h"
+#include "bn_regular_bg_items_town_map.h"
+#include "bn_regular_bg_items_town_overlay.h"
 #include "bn_sprite_items_crystal.h"
 #include "bn_sprite_items_hero_walk.h"
 #include "bn_sprite_items_npc_catgirl.h"
@@ -34,9 +36,26 @@ namespace
 {
     constexpr int map_pixel_width = map_data::width * 16;
     constexpr int map_pixel_height = map_data::height * 16;
-    constexpr int spawns_count = int(sizeof(map_data::spawns) / sizeof(map_data::spawns[0]));
-    constexpr int npcs_count = int(sizeof(map_data::npcs) / sizeof(map_data::npcs[0]));
     constexpr int golem_symbol = 5;
+
+    // The map the world scene is showing.
+    int current_map_id = 0;
+    const map_data::map_def* current_map = &map_data::maps[0];
+
+    const bn::regular_bg_item& map_bg(int map)
+    {
+        return map == map_data::town ? bn::regular_bg_items::town_map : bn::regular_bg_items::outskirts_map;
+    }
+
+    const bn::regular_bg_item& overlay_bg(int map)
+    {
+        return map == map_data::town ? bn::regular_bg_items::town_overlay : bn::regular_bg_items::outskirts_overlay;
+    }
+
+    bool has_crystal()
+    {
+        return current_map->crystal_x >= 0;
+    }
 
     // World pixel coordinates -> Butano camera space (the map bg is centered at the origin).
     bn::fixed wx(bn::fixed x)
@@ -84,7 +103,7 @@ namespace
             return true;
         }
 
-        return map_data::solid[ty * map_data::width + tx];
+        return current_map->solid[ty * map_data::width + tx];
     }
 
     // Checks a feet box (x +- 5, y - 5 .. y) against the collision map.
@@ -94,21 +113,27 @@ namespace
         int right = (x + 5).floor_integer() / 16;
         int top = (y - 5).floor_integer() / 16;
         int bottom = y.floor_integer() / 16;
+        int cx = current_map->crystal_x;
+        int cy = current_map->crystal_y;
         return solid_tile(left, top) || solid_tile(right, top) || solid_tile(left, bottom) ||
-                solid_tile(right, bottom) || (top == map_data::crystal_y && (left == map_data::crystal_x ||
-                right == map_data::crystal_x)) || (bottom == map_data::crystal_y &&
-                (left == map_data::crystal_x || right == map_data::crystal_x));
+                solid_tile(right, bottom) || (top == cy && (left == cx || right == cx)) ||
+                (bottom == cy && (left == cx || right == cx));
     }
 
+    // 0: town, 1: meadow, 2: forest.
     int region_of(bn::fixed x)
     {
-        int tx = x.integer() / 16;
-        return tx < 21 ? 0 : (tx < 34 ? 1 : 2);
+        if(current_map_id == map_data::town)
+        {
+            return 0;
+        }
+
+        return x.integer() / 16 < 29 ? 1 : 2;
     }
 
     bn::string_view region_name(int region)
     {
-        constexpr bn::string_view names[] = { "Haruna Village", "Sunny Meadow", "Whisperwood" };
+        constexpr bn::string_view names[] = { "Town of Haruna", "Sunny Meadow", "Whisperwood" };
         return names[region];
     }
 
@@ -161,14 +186,16 @@ namespace
             _session(session),
             _state(session.state),
             _camera(bn::camera_ptr::create(0, 0)),
-            _map(bn::regular_bg_items::world_map.create_bg(0, 0)),
-            _overlay(bn::regular_bg_items::world_overlay.create_bg(0, 0)),
+            _map(map_bg(session.state.map).create_bg(0, 0)),
+            _overlay(overlay_bg(session.state.map).create_bg(0, 0)),
             _hero(bn::sprite_items::hero_walk.create_sprite(0, 0)),
             _hero_shadow(bn::sprite_items::shadow.create_sprite(0, 0)),
             _crystal(bn::sprite_items::crystal.create_sprite(0, 0)),
             _crystal_shadow(bn::sprite_items::shadow.create_sprite(0, 0)),
             _layer(0)
         {
+            current_map_id = _state.map;
+            current_map = &map_data::maps[current_map_id];
             _map.set_priority(3);
             _map.set_camera(_camera);
 
@@ -187,15 +214,17 @@ namespace
             _hero_shadow.set_z_order(32000);
             _crystal_shadow.set_z_order(32000);
 
-            int crystal_x = map_data::crystal_x * 16 + 8;
-            int crystal_y = map_data::crystal_y * 16 + 14;
+            int crystal_x = current_map->crystal_x * 16 + 8;
+            int crystal_y = current_map->crystal_y * 16 + 14;
             _crystal.set_position(wx(crystal_x), wy(crystal_y - 10));
             _crystal.set_z_order(-crystal_y);
             _crystal_shadow.set_position(wx(crystal_x), wy(crystal_y - 1));
+            _crystal.set_visible(has_crystal());
+            _crystal_shadow.set_visible(has_crystal());
 
-            for(int index = 0; index < npcs_count; ++index)
+            for(int index = 0; index < current_map->npcs_count; ++index)
             {
-                const map_data::npc_def& def = map_data::npcs[index];
+                const map_data::npc_def& def = current_map->npcs[index];
                 const bn::sprite_item& item = npc_sprite(def.sprite);
                 bn::sprite_ptr sprite = item.create_sprite(wx(def.x * 16 + 8), wy(def.y * 16 + 14 - 14));
                 _setup_sprite(sprite);
@@ -203,16 +232,18 @@ namespace
                 _npcs.push_back({ def.x, def.y, def.dialog, sprite, &item });
             }
 
-            for(int index = 0; index < spawns_count; ++index)
+            for(int index = 0; index < current_map->spawns_count; ++index)
             {
-                if(! _state.enemy_alive[index])
+                int spawn = current_map->spawn_base + index;
+
+                if(! _state.enemy_alive[spawn])
                 {
                     continue;
                 }
 
-                const map_data::spawn_def& def = map_data::spawns[index];
+                const map_data::spawn_def& def = current_map->spawns[index];
                 world_enemy enemy;
-                enemy.spawn = index;
+                enemy.spawn = spawn;
                 enemy.symbol = def.symbol;
                 enemy.home_x = def.x * 16 + 8;
                 enemy.home_y = def.y * 16 + 12;
@@ -239,26 +270,21 @@ namespace
         scene_type run()
         {
             bn::bg_palettes::set_transparent_color(bn::color(3, 2, 6));
-            fade_in(20);
 
-            if(_session.loaded_from_save)
+            if(! (_state.flags & flag::woke_up))
             {
-                _session.loaded_from_save = false;
-                _show_region_banner();
+                _wake_up();
             }
-            else if(_session.battle_symbol < 0 && ! (_state.flags & flag::talked_elder))
+            else
             {
-                // First arrival from the intro.
-                bn::string_view text[] = {
-                    "(This must be Elnora... I should\ntalk to the people in the village.)",
-                };
-                dialog_spec spec;
-                spec.pages = text;
-                spec.count = 1;
-                spec.portrait = &bn::sprite_items::portrait_hero;
-                spec.speaker = "Kaito";
-                show_dialog(_layer, spec, [this]{ _idle_update(); });
-                _show_region_banner();
+                fade_in(20);
+
+                if(_session.loaded_from_save || _session.show_banner)
+                {
+                    _session.loaded_from_save = false;
+                    _session.show_banner = false;
+                    _show_region_banner();
+                }
             }
 
             _session.battle_symbol = -1;
@@ -292,6 +318,11 @@ namespace
                 }
 
                 _update_hero_sprite(true);
+
+                if(_check_warps())
+                {
+                    return scene_type::world;
+                }
 
                 if(int touched = _update_enemies(true); touched >= 0)
                 {
@@ -331,6 +362,73 @@ namespace
         int _banner_frames = 0;
         bool _moving = false;
 
+        // Moves to another map when the hero steps on a warp.
+        bool _check_warps()
+        {
+            int tx = _x.floor_integer() / 16;
+            int ty = (_y - 2).floor_integer() / 16;
+
+            for(int index = 0; index < current_map->warps_count; ++index)
+            {
+                const map_data::warp_def& warp = current_map->warps[index];
+
+                if(tx >= warp.x && tx < warp.x + warp.w && ty >= warp.y && ty < warp.y + warp.h)
+                {
+                    fade_out(16);
+                    _state.map = uint8_t(warp.target_map);
+                    _state.x = warp.target_x * 16 + 8;
+                    _state.y = warp.target_y * 16 + 12;
+                    _state.dir = uint8_t(_dir);
+                    _session.show_banner = true;
+                    _session.invulnerable_frames = 90;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Kaito wakes up in his new body, lying on straw in an alley.
+        void _wake_up()
+        {
+            _hero.set_tiles(bn::sprite_items::hero_walk.tiles_item(), 9);
+            _hero.set_x(_hero.x() - 8);
+            _hero.set_y(_hero.y() + 4);
+            _hero_shadow.set_visible(false);
+            fade_in(90);
+
+            auto talk = [this](const bn::string_view* pages, int count, bool portrait) {
+                dialog_spec spec;
+                spec.pages = pages;
+                spec.count = count;
+                spec.portrait = portrait ? &bn::sprite_items::portrait_hero : nullptr;
+                spec.speaker = "Kaito";
+                show_dialog(_layer, spec, [this]{ _idle_update(); });
+            };
+
+            bn::string_view waking[] = {
+                "(...Cold. Hard ground. Something\nscratchy... straw?)",
+            };
+            talk(waking, 1, false);
+
+            // Sit up.
+            wait(20);
+            _hero_shadow.set_visible(true);
+            _dir = direction::down;
+            _update_hero_sprite(false);
+            wait(30);
+
+            bn::string_view realizing[] = {
+                "These hands... they're so thin.\nAnd these clothes are just rags.",
+                "This isn't my body. I'm a kid...\nan orphan sleeping in an alley?",
+                "Lumina really did it. A new life\nin another world... starting at zero.",
+                "Okay. I'm hungry, I'm broke, and\nI'm weak. Let's go see this town.",
+            };
+            talk(realizing, 4, true);
+            _state.flags |= flag::woke_up;
+            _show_region_banner();
+        }
+
         void _setup_sprite(bn::sprite_ptr& sprite)
         {
             sprite.set_camera(_camera);
@@ -346,7 +444,7 @@ namespace
         void _animate_props()
         {
             // Crystal floats and sparkles.
-            int crystal_y = map_data::crystal_y * 16 + 14;
+            int crystal_y = current_map->crystal_y * 16 + 14;
             int bob = (_counter / 16) % 4;
             bob = bob == 3 ? 1 : bob;
             _crystal.set_y(wy(crystal_y - 11 - bob));
@@ -608,7 +706,8 @@ namespace
 
             bn::fixed nx = enemy.x + enemy.dx;
 
-            if(! blocked(nx, enemy.y) && ! _npc_at(nx, enemy.y) && region_of(nx) != 0)
+            // Monsters keep away from the town gate.
+            if(! blocked(nx, enemy.y) && ! _npc_at(nx, enemy.y) && nx > 112)
             {
                 enemy.x = nx;
             }
@@ -649,7 +748,7 @@ namespace
             int tx = fx.floor_integer() / 16;
             int ty = fy.floor_integer() / 16;
 
-            if(tx == map_data::crystal_x && ty == map_data::crystal_y)
+            if(has_crystal() && tx == current_map->crystal_x && ty == current_map->crystal_y)
             {
                 _crystal_interaction();
                 return;
@@ -692,21 +791,22 @@ namespace
             case 0:
             {
                 bn::string_view pages[] = {
-                    "Ah! You must be the hero the\ngoddess spoke of in my dream!",
-                    "Slimes have been bouncing around\nthe meadow east of the village.",
-                    "Beyond it lies Whisperwood, where\ngoblins and skeletons lurk.",
-                    "Pray at the goddess crystal here\nto rest and record your journey.",
+                    "Hm? Aren't you the orphan who\nsleeps in the alley? You look...",
+                    "...livelier today. Different eyes.\nWell, good. Listen, boy.",
+                    "Slimes have been bouncing around\nthe meadow past the east gate.",
+                    "Bring them down and the guild will\npay a few coins. Mind the forest.",
+                    "And pray at the goddess crystal in\nthe plaza. It mends body and soul.",
                 };
                 _state.flags |= flag::talked_elder;
-                _dialog(pages, 4, name);
+                _dialog(pages, 5, name);
                 break;
             }
 
             case 1:
             {
                 bn::string_view pages[] = {
-                    "You're from another world? Is it\ntrue you have carriages of iron?",
-                    "...And they hit people?? Scary!",
+                    "Huh? You're talking! You never say\na word when you sleep behind here.",
+                    "...Carriages of iron that hit\npeople? Did you hit your head??",
                 };
                 _dialog(pages, 2, name);
                 break;
@@ -731,8 +831,8 @@ namespace
             default:
             {
                 bn::string_view pages[] = {
-                    "Nya~ Hold B to run! Even heroes\nshould hurry sometimes, nya.",
-                    "The golem in the ruins is tough.\nGet to level 5 first, nya!",
+                    "Nya~ Going outside the walls?\nHold B to run, it's a big world!",
+                    "A golem guards the ruins in the\nwoods. Train hard first, nya!",
                 };
                 _dialog(pages, 2, name);
                 break;

@@ -60,6 +60,7 @@ namespace flag
     constexpr uint32_t intro_seen = 1 << 0;
     constexpr uint32_t golem_defeated = 1 << 1;
     constexpr uint32_t talked_elder = 1 << 2;
+    constexpr uint32_t woke_up = 1 << 3;            // Saw the wake up scene in the alley.
 }
 
 // Everything that is written to SRAM. Must stay trivially copyable.
@@ -69,7 +70,8 @@ struct game_state
     int32_t x;                  // Hero position in world pixels (feet center).
     int32_t y;
     uint8_t dir;
-    uint8_t padding[3];
+    uint8_t map;                // Current map (see map_data::maps).
+    uint8_t padding[2];
     uint32_t flags;
     uint32_t play_frames;
     uint8_t enemy_alive[max_world_enemies];
@@ -86,6 +88,7 @@ struct session
     bool battle_fled = false;
     int invulnerable_frames = 0;
     bool loaded_from_save = false;
+    bool show_banner = false;   // Show the area name when the world scene starts (map changes).
 };
 
 session& current_session();

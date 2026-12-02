@@ -8,7 +8,7 @@ namespace ik::save
 namespace
 {
     constexpr char magic[8] = { 'I', 'K', 'C', 'H', 'R', 'O', 'N', '1' };
-    constexpr uint32_t version = 3;     // 2: skills replace character levels. 3: skills start at level 0.
+    constexpr uint32_t version = 4;     // 2: skills, 3: level 0 skills, 4: multiple maps.
 
     struct save_block
     {

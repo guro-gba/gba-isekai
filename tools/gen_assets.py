@@ -30,6 +30,8 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pixelart  # noqa: E402
+import art_world  # noqa: E402
+import art_story  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'assets_src')
@@ -253,23 +255,113 @@ def _write_sprite_json(name, height, width):
     _write_json(name, data)
 
 
-def save_regular_bg(name, img, bg_color=(0, 0, 0)):
-    """Regular background, 4bpp with automatic palette banking."""
-    rgb = Image.new('RGBA', img.size, bg_color + (255,))
-    rgb.alpha_composite(img.convert('RGBA'))
-    # Pixels with the background color become index 0 (Butano requires index 0 to be unique).
+def _color_distance(a, b):
+    # Weighted RGB distance (green matters most to the eye).
+    return 2 * (a[0] - b[0]) ** 2 + 4 * (a[1] - b[1]) ** 2 + 3 * (a[2] - b[2]) ** 2
+
+
+def save_regular_bg(name, img, bg_color=(0, 0, 0), max_banks=12):
+    """Regular background, 4bpp. Tiles are packed into at most max_banks 16-color palette banks: each 8x8 tile uses
+    one bank of 15 colors (+ transparent). Tiles whose colors don't fit get their extra colors remapped to the
+    nearest color of their bank. Saved for Butano's "bpp_4_manual" mode."""
+    rgba = img.convert('RGBA')
+    src = rgba.load()
     key = to15(bg_color)
-    px = rgb.load()
-    for y in range(rgb.height):
-        for x in range(rgb.width):
-            if to15(px[x, y]) == key:
-                px[x, y] = (0, 0, 0, 0)
-    out, pal = _indexed(rgb, 255)
-    # Index 0 is transparent for Butano; the backdrop color is set in code, so put the background color there.
-    pal[0] = to15(bg_color)
-    _save_p(out, pal, name)
-    _write_json(name, {'type': 'regular_bg', 'bpp_mode': 'bpp_4_auto'})
-    return len(pal)
+    w, h = rgba.size
+    assert w % 8 == 0 and h % 8 == 0
+
+    def color_at(x, y):
+        p = src[x, y]
+        if p[3] < 128:
+            return None
+        c = to15(p)
+        return None if c == key else c
+
+    # Color usage per tile.
+    tiles = []
+    for ty in range(0, h, 8):
+        for tx in range(0, w, 8):
+            counts = {}
+            for y in range(ty, ty + 8):
+                for x in range(tx, tx + 8):
+                    c = color_at(x, y)
+                    if c is not None:
+                        counts[c] = counts.get(c, 0) + 1
+            tiles.append((tx, ty, counts))
+
+    banks = []          # Lists of colors (max 15 each).
+    assignment = {}     # (tx, ty) -> (bank index, remap dict)
+    order = sorted(range(len(tiles)), key=lambda i: -len(tiles[i][2]))
+    for i in order:
+        tx, ty, counts = tiles[i]
+        colors = set(counts)
+        if not colors:
+            assignment[(tx, ty)] = (0, {})
+            continue
+        best = None
+        for b, bank in enumerate(banks):
+            missing = colors - set(bank)
+            if len(bank) + len(missing) <= 15:
+                score = len(missing)
+                if best is None or score < best[0]:
+                    best = (score, b)
+        if best is None and len(banks) < max_banks:
+            banks.append([])
+            best = (len(colors), len(banks) - 1)
+        if best is not None:
+            bank = banks[best[1]]
+            for c in sorted(colors, key=lambda c: -counts[c]):
+                if c not in bank:
+                    bank.append(c)
+            assignment[(tx, ty)] = (best[1], {})
+            continue
+        # No bank can take all the colors: pick the bank with the smallest remapping error, adding the most used
+        # colors while there's room.
+        best = None
+        for b, bank in enumerate(banks):
+            trial = list(bank)
+            for c in sorted(colors, key=lambda c: -counts[c]):
+                if c not in trial and len(trial) < 15:
+                    trial.append(c)
+            error = sum(counts[c] * min(_color_distance(c, k) for k in trial) for c in colors if c not in trial)
+            if best is None or error < best[0]:
+                best = (error, b, trial)
+        _, b, trial = best
+        banks[b] = trial
+        remap = {c: min(trial, key=lambda k: _color_distance(c, k)) for c in colors if c not in trial}
+        assignment[(tx, ty)] = (b, remap)
+
+    if not banks:
+        banks.append([])
+    out = Image.new('P', (w, h), 0)
+    opx = out.load()
+    for (tx, ty, counts) in tiles:
+        b, remap = assignment[(tx, ty)]
+        bank = banks[b]
+        for y in range(ty, ty + 8):
+            for x in range(tx, tx + 8):
+                c = color_at(x, y)
+                if c is None:
+                    continue
+                c = remap.get(c, c)
+                if c not in bank:
+                    # A color added to the bank later by another tile can't be missing; remap defensively.
+                    c = min(bank, key=lambda k: _color_distance(c, k))
+                opx[x, y] = b * 16 + 1 + bank.index(c)
+
+    pal = []
+    for b in range(len(banks)):
+        bank = banks[b] + [(0, 0, 0)] * (15 - len(banks[b]))
+        pal.append(to15(bg_color) if b == 0 else (0, 0, 0))
+        pal.extend(bank)
+    flat = []
+    for c in pal:
+        flat.extend(c)
+    flat.extend([0] * (768 - len(flat)))
+    out.putpalette(flat)
+    out.save(os.path.join(GFX, name + '.bmp'))
+    _write_json(name, {'type': 'regular_bg', 'bpp_mode': 'bpp_4_manual', 'colors_count': len(banks) * 16})
+    return len(banks)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -303,11 +395,12 @@ def build_characters():
 # ---------------------------------------------------------------------------------------------------------------------
 
 def build_portraits():
+    # Kaito in his new body: the street orphan (brown hair, sun-tanned, ragged tunic).
     hero = {
-        (147, 147, 136): (255, 224, 200),   # skin
-        (116, 102, 88): (232, 168, 152),    # skin shade
-        (85, 84, 97): (48, 48, 96),         # hair
-        (38, 50, 60): (32, 36, 80),         # jacket
+        (147, 147, 136): (244, 208, 180),   # skin
+        (116, 102, 88): (216, 156, 136),    # skin shade
+        (85, 84, 97): (120, 84, 60),        # hair
+        (38, 50, 60): (150, 124, 92),       # tunic
         (12, 8, 22): OUTLINE,
         (112, 80, 58): (176, 96, 88),       # mouth / lips
         (76, 65, 56): (96, 64, 112),        # eye shade
@@ -315,7 +408,12 @@ def build_portraits():
     }
     img = Image.open(os.path.join(SRC, 'pebonius_portraits', 'portrait3.png')).convert('RGBA')
     img = stylize(img, color_map=hero)
-    img = _hair_shine(img, (48, 48, 96), (104, 112, 184))
+    img = _hair_shine(img, (120, 84, 60), (184, 140, 100))
+    # A smudge of dirt on the cheek.
+    px = img.load()
+    for (x, y) in ((44, 38), (45, 38), (45, 39)):
+        if px[x, y][3]:
+            px[x, y] = to15((200, 150, 128)) + (255,)
     save_sprite('portrait_hero', img)
 
     goddess = {
@@ -718,117 +816,247 @@ def _write_font_header(common_font, out_name):
 # World map
 # ---------------------------------------------------------------------------------------------------------------------
 
+# Maps are built programmatically (big buildings are easier to place as rectangles than as ASCII art).
+# Each map is a list of strings with one character per 16x16 cell, plus building rectangles for the town.
+#
+# Town legend:  W city wall   g gate pillar   = cobbles   _ dark alley cobbles   P plaza paving   . grass
+#               , flowers     b barrel  x crate  k sacks  p planter  L lamp post  T/Y tree (2 wide)  S straw bed
+#               B bench (2 wide)  F fountain (3x3)  M market stall (3x2)  @ start  C crystal  1-5 NPCs  > < warps
+# Outskirts:    # forest  T/Y trees  b bush  r rock  ~ pond  = road  w ruin wall  G ruin gate  a,c,d,e,f,h spawns
+
 MAP_W = 48
 MAP_H = 32
 
-# Legend:
-#   .  grass            ,  flowers         #  dense forest (solid)   T  tree (solid)   Y  autumn tree (solid)
-#   b  bush (solid)     m  mushrooms       s  sprout                 =  dirt road      o  stone path
-#   F  fence (solid)    W  ruin wall       G  ruin gate (walkable center)
-#   h,H,k,K houses (anchor = top left, drawn by code; letters here only mark the anchor)
-#   w  well   x  crates   l  logs   r  barrel   t  training dummy   ~  pond (solid)
-#   @  player start   C  crystal   1..5 NPCs   a..g  enemy spawns
-WORLD = [
-    "################################################",
-    "################################################",
-    "##TT.....Y..,...T....##.........#########WWWW###",
-    "##.h.........H.......#.....T......###....WGGW.##",
-    "##........,........T.#..a.....T....#.......g...#",
-    "##...............,..........,...T.....T........#",
-    "##..o.....r.l...o.....,.......................##",
-    "##..o...........o..b.........b......T..f....T.##",
-    "##..oooooooooooooooo........T........e.........#",
-    "##.......2...o......T..............#.....T.....#",
-    "##.k.........o..........b......T..##...........#",
-    "##...........o..K......,...........#.....d...T.#",
-    "##....w...C..o.............#.....T.....T.......#",
-    "##.....1.....o.........c........T.......T......#",
-    "##,..........o.....3..........,...#............#",
-    "##..xx.......o@oooooo=========.....##......T...#",
-    "##..FFFF.....o.......=========......#..#.......#",
-    "##..........4o............,......T.............#",
-    "##...H.......................b......T.....e...##",
-    "##..........5..t.....................#.........#",
-    "##..Y.....,.......T.......a...........T........#",
-    "##....~~~~~..b..........,......T.........T.....#",
-    "##.T..~~~~~....m.........................#.....#",
-    "##.....Y~~~.......c...............T..........###",
-    "##..,......T..........b.......,......d...T.....#",
-    "##...Y.........s...............T..............##",
-    "##.......T..............a.............T....T...#",
-    "##..T........,.....T..........m......#.........#",
-    "##........Y.............b.......T..............#",
-    "##...T........T......T.........................#",
-    "################################################",
-    "################################################",
+NPC_SPRITES = ['npc_elder', 'npc_girl', 'npc_priestess', 'npc_merchant', 'npc_catgirl']
+NPC_DEFS = {'1': (0, 0), '2': (1, 1), '3': (2, 2), '4': (3, 3), '5': (4, 4)}   # letter: (sprite, dialog)
+SPAWN_DEFS = {'a': 0, 'c': 1, 'd': 2, 'e': 3, 'f': 4, 'h': 5}
+TOWN_SOLID = set('Wgbxkp')
+OUTSKIRTS_SOLID = set('W#gbrw~')
+
+
+def _grid(fill):
+    return [[fill] * MAP_W for _ in range(MAP_H)]
+
+
+def _rect(g, x, y, w, h, c):
+    for yy in range(y, y + h):
+        for xx in range(x, x + w):
+            g[yy][xx] = c
+
+
+def town_layout():
+    """Returns (ground rows, object rows)."""
+    g = _grid('=')
+    o = _grid(' ')
+    _rect(g, 0, 0, MAP_W, 3, 'W')
+    _rect(g, 0, 29, MAP_W, 3, 'W')
+    _rect(g, 0, 0, 2, MAP_H, 'W')
+    _rect(g, 46, 0, 2, MAP_H, 'W')
+    # East gate to the outskirts.
+    _rect(g, 46, 15, 2, 3, '=')
+    o[14][46] = o[18][46] = 'g'
+    for y in range(15, 18):
+        o[y][47] = '>'
+    # Plaza.
+    _rect(g, 18, 11, 12, 9, 'P')
+    o[13][22] = 'F'
+    for (x, y) in ((18, 11), (29, 11), (18, 19), (29, 19)):
+        o[y][x] = 'p'
+    o[12][20] = 'L'
+    o[12][27] = 'L'
+    o[18][20] = 'B'
+    o[11][25] = 'B'
+    o[17][26] = 'C'
+    # Alley between the south-west buildings.
+    _rect(g, 9, 19, 3, 10, '_')
+    o[27][9] = 'S'
+    o[27][10] = '@'
+    for (x, y, c) in ((11, 20, 'x'), (11, 21, 'x'), (9, 23, 'b'), (11, 25, 'k'), (9, 25, 'x'), (11, 28, 'b')):
+        o[y][x] = c
+    # Market corner south of the plaza.
+    _rect(g, 18, 20, 12, 7, 'P')
+    o[21][19] = 'M'
+    o[25][22] = 'T'
+    o[25][26] = 'Y'
+    o[22][28] = 'L'
+    # Flower beds and street decorations.
+    for x in (2, 3, 4):
+        g[12][x] = ','
+    for (x, y, c) in ((17, 12, 'b'), (40, 13, 'x'), (44, 13, 'b'), (30, 13, 'L'), (12, 13, 'L'), (40, 27, 'k'),
+                      (2, 27, 'x'), (2, 28, 'b')):
+        o[y][x] = c
+    # NPCs and their spots.
+    o[12][8] = '1'
+    o[15][19] = '2'
+    o[12][37] = '3'
+    o[23][20] = '4'
+    o[16][43] = '5'
+    return [''.join(r) for r in g], [''.join(r) for r in o]
+
+
+TOWN_BUILDINGS = [
+    # North row (fronts face the main street).
+    dict(x=3, y=3, w=7, h=9, kind='house', style='cream_red', door=3, windows=(1, 3, 5), lit=((5, 0),)),
+    dict(x=11, y=3, w=6, h=9, kind='house', style='white_blue', door=2, windows=(1, 4), sign='bed'),
+    dict(x=31, y=3, w=9, h=9, kind='church'),
+    dict(x=41, y=3, w=5, h=9, kind='house', style='blue_green', door=2, windows=(1, 3)),
+    # South row, with a lane between them and the wall.
+    dict(x=3, y=19, w=6, h=8, kind='house', style='pink_brown', door=2, windows=(1, 4), roof=2),
+    dict(x=12, y=19, w=6, h=8, kind='house', style='stone_gray', door=3, windows=(1, 4), roof=2),
+    dict(x=31, y=19, w=7, h=8, kind='house', style='cream_purple', door=3, windows=(1, 5), sign='potion', roof=2),
+    dict(x=39, y=19, w=7, h=8, kind='house', style='cream_red', door=2, windows=(1, 4, 5), roof=2),
 ]
 
-HOUSES = set('hHkK')
 
-SOLID_CHARS = set('#TYbFWwnxrltC~')
+def outskirts_layout():
+    g = _grid('.')
+    rnd = random.Random(21)
+    _rect(g, 0, 0, MAP_W, 2, '#')
+    _rect(g, 0, 30, MAP_W, 2, '#')
+    _rect(g, 46, 0, 2, MAP_H, '#')
+    _rect(g, 0, 0, 2, MAP_H, 'W')
+    _rect(g, 0, 15, 2, 3, '=')
+    g[14][1] = g[18][1] = 'g'
+    for y in range(15, 18):
+        g[y][0] = '<'
+    # Road east through the meadow into Whisperwood.
+    _rect(g, 2, 15, 30, 2, '=')
+    _rect(g, 30, 9, 2, 8, '=')
+    _rect(g, 30, 9, 8, 2, '=')
+    # Pond.
+    _rect(g, 8, 22, 5, 3, '~')
+    _rect(g, 9, 25, 3, 1, '~')
+    # Dense forest patches in Whisperwood and along the edges.
+    for (x, y, w, h) in ((34, 2, 4, 5), (44, 2, 2, 10), (32, 20, 5, 4), (40, 26, 6, 4), (2, 2, 5, 3),
+                         (14, 27, 6, 3), (24, 2, 4, 2)):
+        _rect(g, x, y, w, h, '#')
+    # Ruins in the north-east with the golem in front of the gate.
+    _rect(g, 38, 2, 6, 2, 'w')
+    g[3][40] = g[3][41] = 'G'
+    g[4][40] = 'h'
+    g[6][36] = 'C'
+    # Spawns.
+    for (x, y, c) in ((10, 10, 'a'), (19, 21, 'a'), (22, 7, 'c'), (13, 20, 'a'), (25, 24, 'd'), (14, 6, 'd'),
+                      (35, 13, 'e'), (41, 18, 'e'), (39, 8, 'f'), (37, 25, 'f')):
+        g[y][x] = c
+    # Flowers.
+    for _ in range(40):
+        x, y = rnd.randint(2, 28), rnd.randint(3, 28)
+        if g[y][x] == '.':
+            g[y][x] = ','
 
-NPC_DEFS = {
-    '1': ('npc_elder', 0),
-    '2': ('npc_girl', 1),
-    '3': ('npc_priestess', 2),
-    '4': ('npc_merchant', 3),
-    '5': ('npc_catgirl', 4),
-}
+    # Trees: 2 cells wide, need the two rows above free for the canopy.
+    def free(x, y):
+        for yy in range(y - 2, y + 1):
+            for xx in range(x - 1, x + 3):
+                if not (0 <= xx < MAP_W and 0 <= yy < MAP_H) or g[yy][xx] not in '.,':
+                    return False
+        return True
 
-# Enemy symbol spawn letters -> world symbol type (see ik_battle_data.h)
-SPAWN_DEFS = {'a': 0, 'c': 1, 'd': 2, 'e': 3, 'f': 4, 'g': 5}
+    meadow_spots = [(5, 7), (12, 4), (18, 10), (8, 13), (22, 12), (4, 24), (15, 20), (21, 27), (26, 19), (27, 6),
+                    (16, 25)]
+    forest_spots = [(33, 15), (38, 15), (42, 14), (34, 19), (39, 22), (43, 21), (37, 28), (32, 26), (40, 10),
+                    (35, 9)]
+    for i, (x, y) in enumerate(meadow_spots + forest_spots):
+        if free(x, y):
+            g[y][x] = 'Y' if i % 4 == 3 and x < 30 else 'T'
+            g[y][x + 1] = 't'
+    for _ in range(18):
+        x, y = rnd.randint(3, 44), rnd.randint(3, 28)
+        if g[y][x] == '.' and all(g[y + dy][x + dx] in '.,' for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+            g[y][x] = 'b' if rnd.random() < 0.6 else 'r'
+    return [''.join(r) for r in g]
 
 
-def build_world():
-    assert len(WORLD) == MAP_H, len(WORLD)
-    for row in WORLD:
-        assert len(row) == MAP_W, (len(row), row)
-    base, overlay, solid = pixelart.render_world(WORLD, HOUSES, SOLID_CHARS)
-    colors = save_regular_bg('world_map', base)
-    save_regular_bg('world_overlay', overlay, bg_color=TRANSPARENT_KEY)
-    _check_tiles('world_map', base)
-    _check_tiles('world_overlay', overlay)
-
-    # Entities.
-    npcs = []
-    spawns = []
-    start = None
-    crystal = None
-    for y in range(MAP_H):
-        for x in range(MAP_W):
-            c = WORLD[y][x]
+def _entities(layout):
+    npcs, spawns, warps = [], [], []
+    start = crystal = None
+    for y, row in enumerate(layout):
+        for x, c in enumerate(row):
             if c == '@':
                 start = (x, y)
             elif c == 'C':
                 crystal = (x, y)
             elif c in NPC_DEFS:
                 npcs.append((x, y) + NPC_DEFS[c])
-                solid[y][x] = True
             elif c in SPAWN_DEFS:
                 spawns.append((x, y, SPAWN_DEFS[c]))
+    return npcs, spawns, start, crystal
+
+
+def build_world():
+    town_ground, town = town_layout()
+    outskirts = outskirts_layout()
+    maps = []
+
+    m = art_world.render_town(town_ground, town, TOWN_BUILDINGS, TOWN_SOLID)
+    save_regular_bg('town_map', m.base)
+    save_regular_bg('town_overlay', m.overlay, bg_color=TRANSPARENT_KEY, max_banks=3)
+    _check_tiles('town_map', m.base)
+    _check_tiles('town_overlay', m.overlay)
+    maps.append(('town', town, m.solid, [(47, 15, 1, 3, 1, 3, 16)]))
+
+    m = art_world.render_outskirts(outskirts, OUTSKIRTS_SOLID)
+    save_regular_bg('outskirts_map', m.base)
+    save_regular_bg('outskirts_overlay', m.overlay, bg_color=TRANSPARENT_KEY, max_banks=3)
+    _check_tiles('outskirts_map', m.base)
+    _check_tiles('outskirts_overlay', m.overlay)
+    maps.append(('outskirts', outskirts, m.solid, [(0, 15, 1, 3, 0, 45, 16)]))
 
     with open(os.path.join(INC, 'ik_map_data.h'), 'w') as f:
         f.write('// Generated by tools/gen_assets.py - do not edit.\n')
         f.write('#ifndef IK_MAP_DATA_H\n#define IK_MAP_DATA_H\n\n#include <cstdint>\n\nnamespace ik::map_data\n{\n')
+        f.write('    struct npc_def { int x; int y; int sprite; int dialog; };\n')
+        f.write('    struct spawn_def { int x; int y; int symbol; };\n')
+        f.write('    // Stepping on the rectangle moves the hero to (target_x, target_y) in the target map (tiles).\n')
+        f.write('    struct warp_def { int x; int y; int w; int h; int target_map; int target_x; int target_y; };\n\n')
         f.write('    constexpr int width = %d;\n    constexpr int height = %d;\n\n' % (MAP_W, MAP_H))
-        f.write('    constexpr uint8_t solid[] = {\n')
-        for y in range(MAP_H):
-            f.write('        ' + ','.join('1' if solid[y][x] else '0' for x in range(MAP_W)) + ',\n')
+        spawn_base = 0
+        defs = []
+        start = None
+        for (name, layout, solid, warps) in maps:
+            npcs, spawns, map_start, crystal = _entities(layout)
+            if map_start:
+                start = (len(defs),) + map_start
+            f.write('    constexpr uint8_t %s_solid[] = {\n' % name)
+            for y in range(MAP_H):
+                f.write('        ' + ','.join('1' if solid[y][x] else '0' for x in range(MAP_W)) + ',\n')
+            f.write('    };\n\n')
+            f.write('    constexpr npc_def %s_npcs[] = {\n' % name)
+            for (x, y, spr, dlg) in npcs:
+                f.write('        { %d, %d, %d, %d },  // %s\n' % (x, y, spr, dlg, NPC_SPRITES[spr]))
+            if not npcs:
+                f.write('        { -1, -1, 0, 0 },\n')
+            f.write('    };\n\n')
+            f.write('    constexpr spawn_def %s_spawns[] = {\n' % name)
+            for sp in spawns:
+                f.write('        { %d, %d, %d },\n' % sp)
+            if not spawns:
+                f.write('        { -1, -1, 0 },\n')
+            f.write('    };\n\n')
+            f.write('    constexpr warp_def %s_warps[] = {\n' % name)
+            for w in warps:
+                f.write('        { %d, %d, %d, %d, %d, %d, %d },\n' % w)
+            f.write('    };\n\n')
+            defs.append((name, len(npcs), len(spawns), spawn_base, len(warps), crystal or (-1, -1)))
+            spawn_base += len(spawns)
+        f.write('    struct map_def\n    {\n        const uint8_t* solid;\n        const npc_def* npcs;\n'
+                '        int npcs_count;\n        const spawn_def* spawns;\n        int spawns_count;\n'
+                '        int spawn_base;     // Index of the first spawn in game_state::enemy_alive.\n'
+                '        const warp_def* warps;\n        int warps_count;\n        int crystal_x;\n'
+                '        int crystal_y;\n    };\n\n')
+        f.write('    constexpr map_def maps[] = {\n')
+        for (name, n_npcs, n_spawns, base, n_warps, crystal) in defs:
+            f.write('        { %s_solid, %s_npcs, %d, %s_spawns, %d, %d, %s_warps, %d, %d, %d },\n' %
+                    (name, name, n_npcs, name, n_spawns, base, name, n_warps, crystal[0], crystal[1]))
         f.write('    };\n\n')
-        f.write('    constexpr int start_x = %d;\n    constexpr int start_y = %d;\n' % start)
-        f.write('    constexpr int crystal_x = %d;\n    constexpr int crystal_y = %d;\n\n' % crystal)
-        f.write('    struct npc_def { int x; int y; int sprite; int dialog; };\n\n')
-        f.write('    constexpr npc_def npcs[] = {\n')
-        names = [n for n, _ in NPC_DEFS.values()]
-        for (x, y, spr, dlg) in npcs:
-            f.write('        { %d, %d, %d, %d },  // %s\n' % (x, y, names.index(spr), dlg, spr))
-        f.write('    };\n\n')
-        f.write('    struct spawn_def { int x; int y; int symbol; };\n\n')
-        f.write('    constexpr spawn_def spawns[] = {\n')
-        for s in spawns:
-            f.write('        { %d, %d, %d },\n' % s)
-        f.write('    };\n}\n\n#endif\n')
-    return colors
+        f.write('    constexpr int maps_count = %d;\n' % len(defs))
+        f.write('    constexpr int town = 0;\n    constexpr int outskirts = 1;\n')
+        f.write('    constexpr int total_spawns = %d;\n' % spawn_base)
+        f.write('    constexpr int start_map = %d;\n    constexpr int start_x = %d;\n    constexpr int start_y = %d;\n'
+                % start)
+        f.write('}\n\n#endif\n')
+    return 0
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -951,8 +1179,9 @@ def main():
     colors = build_world()
     build_title()
     build_battle_bgs()
+    art_story.build(save_regular_bg, _check_tiles)
     flush_palette_groups()
-    print('Assets generated (world map colors: %d).' % colors)
+    print('Assets generated.')
 
 
 if __name__ == '__main__':

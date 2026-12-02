@@ -1,10 +1,14 @@
-#include "bn_bg_palettes.h"
-#include "bn_random.h"
-#include "bn_sprite_ptr.h"
+// Opening: Kaito's last walk home (three full screen illustrations with narration), then his meeting with the
+// goddess Lumina while the camera slowly pans up her full body portrait.
 
-#include "bn_sprite_items_fx_heal.h"
-#include "bn_sprite_items_portrait_goddess.h"
-#include "bn_sprite_items_portrait_hero.h"
+#include "bn_bg_palettes.h"
+#include "bn_regular_bg_item.h"
+#include "bn_regular_bg_ptr.h"
+
+#include "bn_regular_bg_items_cut_impact.h"
+#include "bn_regular_bg_items_cut_truck.h"
+#include "bn_regular_bg_items_cut_walk.h"
+#include "bn_regular_bg_items_goddess_tall.h"
 
 #include "ik_scenes.h"
 #include "ik_ui.h"
@@ -12,76 +16,142 @@
 namespace ik
 {
 
-scene_type intro_scene(session& session)
+namespace
 {
-    // A soft white "heaven" void with drifting sparkles.
-    bn::bg_palettes::set_transparent_color(bn::color(26, 24, 31));
-    window_layer layer(0);
-
-    bn::random random;
-    bn::vector<bn::sprite_ptr, 12> sparkles;
-
-    for(int index = 0; index < 12; ++index)
-    {
-        bn::sprite_ptr sprite = bn::sprite_items::fx_heal.create_sprite(
-                    sx(random.get_int(240)), sy(random.get_int(100)), index % 4);
-        sprite.set_bg_priority(1);
-        sparkles.push_back(sprite);
-    }
-
-    int counter = 0;
-    auto update = [&]{
-        ++counter;
-
-        for(int index = 0; index < sparkles.size(); ++index)
-        {
-            bn::sprite_ptr& sprite = sparkles[index];
-            sprite.set_y(sprite.y() - bn::fixed(1) / 4);
-
-            if(sprite.y() < -88)
-            {
-                sprite.set_position(sx(random.get_int(240)), 0);
-            }
-
-            if((counter + index * 5) % 10 == 0)
-            {
-                sprite.set_tiles(bn::sprite_items::fx_heal.tiles_item(), (counter / 10 + index) % 4);
-            }
-        }
-    };
-
-    fade_in(30, bn::color(31, 31, 31));
-
-    struct line
-    {
-        bool goddess;
-        bn::string_view text;
-    };
-
-    constexpr line script[] = {
-        { false, "...Huh? Where am I?\nWasn't I just walking home?" },
-        { true, "Welcome, Kaito. I am Lumina,\ngoddess of the world of Elnora." },
-        { true, "I'm sorry to tell you this...\nA runaway truck ended your life." },
-        { false, "Truck-kun?! Seriously?!\nThat's such a cliche..." },
-        { true, "As an apology, I will reincarnate\nyou in my world, with a gift." },
-        { true, "My gift: in Elnora you will grow\nwith every skill you practice." },
-        { true, "But beware. A stone golem has\nawoken in the northeast ruins." },
-        { true, "Grow stronger, then defeat it.\nPray at my crystals to rest." },
-        { false, "A real isekai adventure...\nAlright, leave it to me!" },
-    };
-
-    for(const line& current : script)
+    void narrate(window_layer& layer, const bn::string_view* pages, int count)
     {
         dialog_spec spec;
-        spec.pages = &current.text;
-        spec.count = 1;
-        spec.portrait = current.goddess ? &bn::sprite_items::portrait_goddess : &bn::sprite_items::portrait_hero;
-        spec.speaker = current.goddess ? "Lumina" : "Kaito";
-        show_dialog(layer, spec, update);
+        spec.pages = pages;
+        spec.count = count;
+        show_dialog(layer, spec);
     }
 
+    void cutscene()
+    {
+        bn::bg_palettes::set_transparent_color(bn::color(1, 1, 2));
+        window_layer layer(0);
+
+        {
+            bn::regular_bg_ptr image = bn::regular_bg_items::cut_walk.create_bg(8, 48);
+            image.set_priority(2);
+            fade_in(40);
+
+            constexpr bn::string_view pages[] = {
+                "Kaito Sato, seventeen years old.\nAn ordinary high school student.",
+                "Walking home at sunset, eyes on\nhis phone, like any other day...",
+            };
+            narrate(layer, pages, 2);
+            fade_out(20);
+        }
+
+        {
+            bn::regular_bg_ptr image = bn::regular_bg_items::cut_truck.create_bg(8, 48);
+            image.set_priority(2);
+            fade_in(8, bn::color(31, 31, 31));
+
+            constexpr bn::string_view pages[] = {
+                "...He never saw the light turn red.",
+                "HONK!! Screeching brakes.\nA white delivery truck.",
+            };
+            narrate(layer, pages, 2);
+        }
+
+        {
+            bn::regular_bg_ptr image = bn::regular_bg_items::cut_impact.create_bg(8, 48);
+            image.set_priority(2);
+
+            // Flash.
+            for(int flash = 0; flash < 3; ++flash)
+            {
+                set_fade(bn::color(31, 31, 31), 4, 4);
+                wait(3);
+                clear_fade();
+                wait(3);
+            }
+
+            wait(30);
+
+            constexpr bn::string_view pages[] = {
+                "And then, everything went white.",
+            };
+            narrate(layer, pages, 1);
+            fade_out(60, bn::color(31, 31, 31));
+        }
+    }
+
+    void goddess()
+    {
+        bn::bg_palettes::set_transparent_color(bn::color(31, 30, 31));
+        window_layer layer(0);
+
+        // 256x512 background with 320 pixels of art: scroll from her robe (y 160) up to her face (y 0).
+        bn::regular_bg_ptr image = bn::regular_bg_items::goddess_tall.create_bg(0, 176 - 160);
+        image.set_priority(2);
+        bn::fixed scroll = 160;
+
+        auto update = [&]{
+            if(scroll > 0)
+            {
+                scroll -= bn::fixed(0.2);
+
+                if(scroll < 0)
+                {
+                    scroll = 0;
+                }
+
+                image.set_y(176 - scroll);
+            }
+        };
+
+        for(int step = 39; step >= 0; --step)
+        {
+            set_fade(bn::color(31, 31, 31), step, 40);
+            update();
+            bn::core::update();
+        }
+
+        struct line
+        {
+            bool goddess;
+            bn::string_view text;
+        };
+
+        constexpr line script[] = {
+            { false, "...Where am I? Is this heaven?\nAm I... dead?" },
+            { true, "Welcome, Kaito Sato. I am Lumina,\ngoddess of the world of Elnora." },
+            { true, "I'm afraid that truck ended your\nlife on Earth. I'm so sorry." },
+            { false, "Truck-kun?! Seriously?!\nThat's such a cliche..." },
+            { true, "Your old body is gone. But in my\nworld, a boy has just passed away." },
+            { true, "An orphan in the town of Haruna.\nCold, hungry and all alone." },
+            { true, "His soul has moved on. If you\nwish, his body can carry yours." },
+            { false, "Reincarnated as a street kid...\nNot exactly a hero's start." },
+            { true, "Every hero starts somewhere.\nAnd you will have my gift:" },
+            { true, "In Elnora, you will grow with\nevery skill you practice." },
+            { true, "But beware. A stone golem has\nwoken in the ruins east of town." },
+            { true, "Live well, Kaito. Pray at my\ncrystals whenever you need rest." },
+            { false, "A second life, huh...\nAlright. Leave it to me!" },
+        };
+
+        for(const line& current : script)
+        {
+            dialog_spec spec;
+            spec.pages = &current.text;
+            spec.count = 1;
+            spec.speaker = current.goddess ? "Lumina" : "Kaito";
+            show_dialog(layer, spec, update);
+        }
+
+        fade_out(60, bn::color(31, 31, 31));
+        wait(20);
+        set_fade(bn::color(0, 0, 0), 1, 1);
+    }
+}
+
+scene_type intro_scene(session& session)
+{
+    cutscene();
+    goddess();
     session.state.flags |= flag::intro_seen;
-    fade_out(40, bn::color(31, 31, 31));
     return scene_type::world;
 }
 

@@ -32,8 +32,9 @@ void new_game(game_state& state)
     hero.mp = 0;
     hero.potions = 0;
     hero.ethers = 0;
-    hero.gold = 20;
+    hero.gold = 10;
 
+    state.map = uint8_t(map_data::start_map);
     state.x = map_data::start_x * 16 + 8;
     state.y = map_data::start_y * 16 + 12;
     state.dir = uint8_t(direction::down);
@@ -42,17 +43,20 @@ void new_game(game_state& state)
 
 void respawn_enemies(game_state& state)
 {
-    constexpr int spawns_count = int(sizeof(map_data::spawns) / sizeof(map_data::spawns[0]));
-    static_assert(spawns_count <= max_world_enemies);
+    static_assert(map_data::total_spawns <= max_world_enemies);
 
     for(int index = 0; index < max_world_enemies; ++index)
     {
-        state.enemy_alive[index] = index < spawns_count;
+        state.enemy_alive[index] = false;
+    }
 
-        // The golem guardian (symbol 5) stays defeated forever.
-        if(index < spawns_count && map_data::spawns[index].symbol == 5 && (state.flags & flag::golem_defeated))
+    for(const map_data::map_def& map : map_data::maps)
+    {
+        for(int index = 0; index < map.spawns_count; ++index)
         {
-            state.enemy_alive[index] = false;
+            // The golem guardian (symbol 5) stays defeated forever.
+            bool golem = map.spawns[index].symbol == 5;
+            state.enemy_alive[map.spawn_base + index] = ! (golem && (state.flags & flag::golem_defeated));
         }
     }
 }

@@ -2,9 +2,9 @@
 
 A small turn based RPG for the Game Boy Advance, made with [Butano](https://github.com/GValiente/butano).
 
-Kaito, an ordinary high school student, is hit by the infamous Truck-kun and wakes up in front of Lumina, goddess
-of the world of Elnora. She reincarnates him in her world, where a stone golem has awakened in the northeast
-ruins.
+Kaito Sato, an ordinary high school student, is hit by the infamous Truck-kun and wakes up in front of Lumina,
+goddess of the world of Elnora. She gives him a second life in the body of a street orphan who has just passed away
+in the town of Haruna, where he wakes up on a pile of straw in an alley with nothing but rags.
 
 ![Screenshots](screenshots/showcase.png)
 
@@ -14,11 +14,17 @@ ruins.
 - **Save / load system.** The game is saved to cartridge SRAM with a magic string, a version number and a checksum,
   so corrupted or empty saves are detected. You can save at the goddess crystal in the village (which also heals
   you) or from the pause menu. Loading restores your position, skills, equipment, items, gold, play time and story flags.
-- **Visual novel style intro** with character portraits, typewriter text and name tags.
-- **Overworld** with 4 direction, 3 frame walking animation, collision, a camera that follows the hero, area name
-  banners (Haruna Village, Sunny Meadow, Whisperwood) and running (hold B). Tree canopies are on their own layer, so
-  characters walk behind them.
-- **Villagers**: the elder, a curious girl, a priestess who heals you, a merchant who sells potions, and
+- **Opening cutscene**: three full screen illustrations with narration (the walk home at sunset, the white delivery
+  truck's headlights, the impact), then the meeting with the goddess while the camera slowly pans up her full body
+  portrait. Kaito then wakes up in his new body in an alley.
+- **Overworld** in two maps joined by the town's east gate:
+  - **Town of Haruna**: two storey timber houses, a church with a bell tower, a plaza with a fountain and the
+    goddess crystal, a market stall, lamp posts and city walls, all drawn close to the characters' scale.
+  - **Outskirts**: Sunny Meadow, Whisperwood and the golem's ruins, with big trees and a second crystal near the
+    ruins.
+  - 4 direction, 3 frame walking, collision, a camera that follows the hero, area name banners and running (hold B).
+    Tree canopies and lamp tops are on their own layer, so characters walk behind them.
+- **Townsfolk**: the elder, a curious girl, a priestess who heals you, a merchant who sells potions, and
   a catgirl with tips.
 - **Symbol encounters**: monsters wander around the map and chase you when you get close. Touching one starts a
   battle, usually against a single (tough) enemy. Defeated monsters stay gone until you load the game again. Fleeing gives you a moment of invulnerability.
@@ -64,12 +70,16 @@ B removes the last action, and Select repeats last turn's plan.
 
 ## Art
 
-The overworld (tiles, houses, props, characters and map monsters), Kaito's battle sprite and every background are
-original pixel art drawn by code in `tools/pixelart.py`:
+The overworld (tiles, houses, props, characters and map monsters), Kaito's battle sprite, every background and the
+story illustrations are original pixel art drawn by code in `tools/pixelart.py`, `tools/art_world.py` (big scale
+town and outskirts) and `tools/art_story.py` (cutscenes and the goddess):
 
 - Characters are hand pixeled ASCII templates (front, back and side views with stepping legs) recolored per
   character, with accessories like the hero's red scarf, the elder's beard and the catgirl's ears.
-- Map tiles are drawn for the whole map at once, so roads and the pond get rounded, outlined edges automatically.
+- Maps are drawn whole and aligned to the 8x8 tile grid with periodic textures, so big detailed buildings still
+  fit the GBA's 1024 tiles per background. Roads, ponds and forests get rounded, outlined edges automatically.
+- Backgrounds are packed into 16 color palette banks by the asset tool itself (at most 12 per map, so maps,
+  overlays and windows share the 16 GBA background palettes).
 - Kaito's battle poses, the trees, the golem and the props use a small "paper doll" renderer: flat shapes that get
   cel shading and line art.
 
@@ -78,7 +88,7 @@ The character portraits and the battle monsters come from free CC-BY packs on Op
 grading, and the monsters are scaled 2x with a new thin outline.
 
 The generated files in `graphics/` and `include/ik_map_data.h` are committed, so you don't need Pillow to build.
-To regenerate them after changing the art or the map (the map layout is the `WORLD` text block in
+To regenerate them after changing the art or the maps (`town_layout()`, `TOWN_BUILDINGS` and `outskirts_layout()` in
 `tools/gen_assets.py`):
 
 ```sh
@@ -108,7 +118,7 @@ This produces `isekai-chronicle.gba`, which you can play on mGBA or on real hard
 | --- | --- |
 | `src/main.cpp` | Scene loop |
 | `src/ik_scene_title.cpp` | Title screen and New Game / Continue |
-| `src/ik_scene_intro.cpp` | Goddess intro |
+| `src/ik_scene_intro.cpp` | Opening cutscene and goddess scene |
 | `src/ik_scene_world.cpp` | Overworld: movement, NPCs, monsters, crystal, pause menu, shop |
 | `src/ik_scene_battle.cpp` | Action Bar combat |
 | `src/ik_scene_game_over.cpp` | Game over |
@@ -118,4 +128,6 @@ This produces `isekai-chronicle.gba`, which you can play on mGBA or on real hard
 | `src/ik_battle_data.cpp` | Enemies (with their action lists) and formations |
 | `src/ik_ui.cpp`, `include/ik_ui.h` | Translucent windows, gauges, text, menus and dialogs |
 | `tools/gen_assets.py` | Asset pipeline and world map layout |
-| `tools/pixelart.py` | Original pixel art drawn by code |
+| `tools/pixelart.py` | Original pixel art drawn by code: characters, monsters, battle hero, tiles |
+| `tools/art_world.py` | Big scale town and outskirts art |
+| `tools/art_story.py` | Opening cutscene and goddess illustrations |

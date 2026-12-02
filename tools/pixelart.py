@@ -216,15 +216,20 @@ def chibi_frame(look, direction, step, extras=None):
     return img
 
 
-def chibi_sheet(look, extras=None):
-    """32x32 frames: down (stand, step_a, step_b), up (...), side (...). Feet on row 30."""
-    sheet = Image.new('RGBA', (32, 32 * 9), (0, 0, 0, 0))
+def chibi_sheet(look, extras=None, lying=False):
+    """32x32 frames: down (stand, step_a, step_b), up (...), side (...). Feet on row 30.
+    With lying=True a 10th frame shows the character lying on their back (head to the left)."""
+    frames = 10 if lying else 9
+    sheet = Image.new('RGBA', (32, 32 * frames), (0, 0, 0, 0))
     k = 0
     for direction in ('down', 'up', 'side'):
         for step in ('stand', 'step_a', 'step_b'):
             frame = chibi_frame(look, direction, step, extras)
             sheet.alpha_composite(frame, (8, k * 32 + 11))
             k += 1
+    if lying:
+        frame = chibi_frame(look, 'down', 'stand', extras).rotate(90, expand=True)
+        sheet.alpha_composite(frame, (6, k * 32 + 14))
     return sheet
 
 
@@ -239,6 +244,19 @@ def extra_scarf(img, direction, look):
         _overlay(img, ["ORRRRRRO", ".ORRrRO.", "..ORrO..", "...Or..."], red, 4, 11)
     else:
         _overlay(img, ["ORRRO", "OrRRO", "Orr.."], red, 3, 11)
+
+
+def extra_patches(img, direction, look):
+    """Patches and a messy cowlick for the orphan."""
+    pal = {'O': OUTLINE, 'P': (144, 112, 160), 'Q': (112, 144, 112), 'H': look.hair}
+    if direction == 'down':
+        _overlay(img, ["PP", "PP"], pal, 9, 14)
+        _overlay(img, ["Q"], pal, 6, 16)
+    elif direction == 'up':
+        _overlay(img, ["QQ", "QQ"], pal, 5, 13)
+    else:
+        _overlay(img, ["PP"], pal, 6, 14)
+    _overlay(img, [".O.", "OHO"], pal, 6, -1 + 1) if direction != 'side' else None
 
 
 def extra_beard(img, direction, look):
@@ -297,8 +315,9 @@ def extra_skull_face(img, direction, look):
 SKIN = (255, 220, 196)
 
 LOOKS = {
-    'hero_walk': (Look((48, 48, 104), SKIN, (40, 52, 128), (255, 208, 96), (32, 36, 80), (112, 64, 48),
-                       eye=(64, 72, 176), hair_light=(104, 112, 192)), [extra_scarf]),
+    # Kaito after his reincarnation: a scruffy street orphan in a patched tunic.
+    'hero_walk': (Look((136, 92, 64), (244, 204, 176), (184, 164, 128), (120, 92, 64), (112, 96, 88), (88, 72, 64),
+                       eye=(72, 120, 200), hair_light=(184, 136, 96)), [extra_patches]),
     'npc_elder': (Look((232, 232, 240), (240, 200, 176), (136, 88, 160), (255, 208, 96), (96, 64, 120),
                        (96, 64, 48)), [extra_beard]),
     'npc_priestess': (Look((255, 168, 200), SKIN, (248, 248, 255), (96, 160, 255), (232, 232, 248),
@@ -314,7 +333,7 @@ LOOKS = {
 
 def build_characters(save_sprite):
     for name, (look, extras) in LOOKS.items():
-        save_sprite(name, chibi_sheet(look, extras), height=32)
+        save_sprite(name, chibi_sheet(look, extras, lying=name == 'hero_walk'), height=32)
 
 
 # =====================================================================================================================
@@ -499,8 +518,11 @@ class Doll:
             def inside(x, y):
                 return 0 <= x < w and 0 <= y < h and m[x, y] > 0
 
-            for y in range(h):
-                for x in range(w):
+            bbox = mask.getbbox()
+            if not bbox:
+                continue
+            for y in range(bbox[1], bbox[3]):
+                for x in range(bbox[0], bbox[2]):
                     if not m[x, y]:
                         continue
                     c = base
@@ -533,12 +555,13 @@ class Doll:
 # Hero battle sprite (Golden Sun style: seen from behind, facing the enemies at the upper right)
 # =====================================================================================================================
 
-HAIR = (48, 48, 104)
-HAIR_L = (104, 112, 192)
-JACKET = (44, 56, 136)
-PANTS = (36, 36, 72)
-SHOES = (112, 64, 48)
-SCARF = (224, 56, 72)
+# Orphan Kaito: brown hair, patched beige tunic and a tattered brown shawl.
+HAIR = (136, 92, 64)
+HAIR_L = (184, 136, 96)
+JACKET = (184, 164, 128)
+PANTS = (112, 96, 88)
+SHOES = (88, 72, 64)
+SCARF = (150, 110, 84)
 
 HERO_POSES = ['idle0', 'idle1', 'run0', 'run1', 'windup', 'punch', 'kick', 'block', 'hurt', 'victory', 'item',
               'dodge']
