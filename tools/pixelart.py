@@ -539,8 +539,6 @@ JACKET = (44, 56, 136)
 PANTS = (36, 36, 72)
 SHOES = (112, 64, 48)
 SCARF = (224, 56, 72)
-BLADE = (224, 232, 248)
-HILT = (248, 200, 88)
 
 HERO_POSES = ['idle0', 'idle1', 'run0', 'run1', 'windup', 'punch', 'kick', 'block', 'hurt', 'victory', 'item',
               'dodge']
